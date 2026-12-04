@@ -1,6 +1,5 @@
 <p align="center">
-  <img alt="Code Hawk" src="assets/horizontal-light.png#gh-light-mode-only" width="420">
-  <img alt="Code Hawk" src="assets/horizontal-dark.png#gh-dark-mode-only" width="420">
+  <img alt="Code Hawk" src="assets/horizontal-dark.png" width="420">
 </p>
 
 <p align="center">

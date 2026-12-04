@@ -66,12 +66,21 @@ export function remarkGuideLinks() {
 
 // Starlight tables can scroll horizontally at narrow widths. Give keyboard
 // users a focus target for that scroll without changing the canonical Markdown.
+const textOf = (node) => node.type === "text" ? node.value : (node.children ?? []).map(textOf).join("");
+const elements = (node, tagName) => node.type === "element" && node.tagName === tagName ? [node] : (node.children ?? []).flatMap((child) => elements(child, tagName));
+
+// Tables can scroll sideways, so they get keyboard focus. Each cell also carries its column heading, which the
+// phone layout shows as a label when a row becomes a stacked card.
 export function rehypeFocusableTables() {
   return (tree) => {
-    function visit(node) {
-      if (node.type === "element" && node.tagName === "table") node.properties.tabIndex = 0;
-      node.children?.forEach(visit);
+    for (const table of elements(tree, "table")) {
+      table.properties.tabIndex = 0;
+      const headings = elements(table, "th").map((th) => textOf(th).replace(/\s+/g, " ").trim());
+      for (const tr of elements(table, "tr")) {
+        tr.children.filter((cell) => cell.type === "element" && cell.tagName === "td").forEach((td, index) => {
+          if (headings[index]) td.properties.dataLabel = headings[index];
+        });
+      }
     }
-    visit(tree);
   };
 }

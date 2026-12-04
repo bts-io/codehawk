@@ -83,6 +83,21 @@ site-search button[data-open-modal] { border-radius: 999px; }
   .sl-markdown-content td:last-child { min-width: 8rem; }
 }
 
+/* On a phone, each row becomes a card: the first cell as its title, then every other cell under its column heading. */
+@media (max-width: 40rem) {
+  .sl-markdown-content table { background: none; font-size: 0.9rem; overflow: visible; }
+  .sl-markdown-content thead { display: none; }
+  .sl-markdown-content :is(table, tbody, tr, td) { display: block; width: 100%; }
+  .sl-markdown-content tr { border: 1px solid var(--sl-color-gray-5); border-radius: 12px; padding: 0.75rem 0.9rem; }
+  .sl-markdown-content tr + tr { margin-top: 0.75rem; }
+  .sl-markdown-content td, .sl-markdown-content td:first-child, .sl-markdown-content td:last-child { min-width: 0; padding: 0.2rem 0; border: 0; }
+  .sl-markdown-content td:first-child { font-weight: 650; }
+  .sl-markdown-content tr > td { margin: 0; }
+  .sl-markdown-content tr > td + td { margin-top: 0.55rem; }
+  .sl-markdown-content td + td[data-label]::before { content: attr(data-label); display: block; font-size: 0.75rem; font-weight: 650; color: var(--sl-color-gray-3); }
+  .sl-markdown-content :is(th, td) code { white-space: normal; overflow-wrap: anywhere; }
+}
+
 /* Starlight's mobile toggle is scripted. Keep its native details/sidebar visible without it. */
 @media (scripting: none) {
   :root { color-scheme: light dark; }
