@@ -1,0 +1,82 @@
+name: Code Hawk weekly review
+description: Reviews one area of the checked out repository, files confirmed findings as issues and posts one summary issue.
+inputs:
+  github-token:
+    description: Code Hawk App token with issues write, or the workflow token for a dry run.
+    required: true
+  openai-api-key:
+    description: Provider key from the CODEHAWK_OPENAI_API_KEY secret.
+    required: false
+  anthropic-api-key:
+    description: Provider key from the CODEHAWK_ANTHROPIC_API_KEY secret.
+    required: false
+  google-api-key:
+    description: Provider key from the CODEHAWK_GOOGLE_API_KEY secret.
+    required: false
+  gateway-token:
+    description: Provider key from the CODEHAWK_GATEWAY_TOKEN secret.
+    required: false
+  credential-1:
+    description: Inference credential slot 1.
+    required: false
+  credential-2:
+    description: Inference credential slot 2.
+    required: false
+  credential-3:
+    description: Inference credential slot 3.
+    required: false
+  credential-4:
+    description: Inference credential slot 4.
+    required: false
+  credential-5:
+    description: Inference credential slot 5.
+    required: false
+  credential-6:
+    description: Inference credential slot 6.
+    required: false
+  credential-7:
+    description: Inference credential slot 7.
+    required: false
+  credential-8:
+    description: Inference credential slot 8.
+    required: false
+  config-path:
+    description: The repository config file, relative to the checkout.
+    required: false
+    default: .github/codehawk.json
+  area:
+    description: The area to review instead of this week's, a rule file name without .md.
+    required: false
+    default: ""
+  dry-run:
+    description: "'true' prints everything and posts nothing."
+    required: false
+    default: "false"
+  context-tokens:
+    description: Overrides weekly.context_tokens when not empty.
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Review the area
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        CODEHAWK_OPENAI_API_KEY: ${{ inputs.openai-api-key }}
+        CODEHAWK_ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        CODEHAWK_GOOGLE_API_KEY: ${{ inputs.google-api-key }}
+        CODEHAWK_GATEWAY_TOKEN: ${{ inputs.gateway-token }}
+        CODEHAWK_CREDENTIAL_1: ${{ inputs.credential-1 }}
+        CODEHAWK_CREDENTIAL_2: ${{ inputs.credential-2 }}
+        CODEHAWK_CREDENTIAL_3: ${{ inputs.credential-3 }}
+        CODEHAWK_CREDENTIAL_4: ${{ inputs.credential-4 }}
+        CODEHAWK_CREDENTIAL_5: ${{ inputs.credential-5 }}
+        CODEHAWK_CREDENTIAL_6: ${{ inputs.credential-6 }}
+        CODEHAWK_CREDENTIAL_7: ${{ inputs.credential-7 }}
+        CODEHAWK_CREDENTIAL_8: ${{ inputs.credential-8 }}
+        CODEHAWK_CONFIG: ${{ inputs.config-path }}
+        AREA: ${{ inputs.area }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        REVIEW_WEEKLY_CONTEXT_TOKENS: ${{ inputs.context-tokens }}
+      run: node "$GITHUB_ACTION_PATH/../../packages/action/dist/weekly.mjs"

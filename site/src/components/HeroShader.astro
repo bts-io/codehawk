@@ -1,0 +1,160 @@
+---
+// Decorative WebGL background: a soft sun with drifting contour lines, in the Ledger palette.
+// Falls back to the hero's CSS glow when WebGL is unavailable. Still frame under reduced motion.
+---
+
+<canvas class="hero-shader" data-hero-shader aria-hidden="true"></canvas>
+
+<script>
+  const VERTEX = `attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }`;
+  const FRAGMENT = `
+    precision highp float;
+    uniform vec2 r;
+    uniform float t;
+    uniform vec2 m;
+    uniform vec3 bg;
+    uniform vec3 ink;
+    uniform vec3 accent;
+    uniform vec3 paper;
+    uniform float dark;
+
+    float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+    float noise(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+    }
+    float fbm(vec2 p) {
+      float v = 0.0, a = 0.5;
+      mat2 R = mat2(0.8, 0.6, -0.6, 0.8);
+      for (int i = 0; i < 5; i++) { v += a * noise(p); p = R * p * 2.02 + 3.1; a *= 0.5; }
+      return v;
+    }
+
+    void main() {
+      vec2 uv = gl_FragCoord.xy / r;
+      vec2 p = (gl_FragCoord.xy - 0.5 * r) / r.y;
+      vec2 c = vec2(m.x * 0.06, 0.56 + m.y * 0.03);
+      vec2 q = p - c;
+      float d = length(q * vec2(1.0, 1.12));
+
+      vec2 w = vec2(fbm(p * 1.6 + vec2(0.0, t * 0.03)), fbm(p * 1.6 + vec2(5.2, -t * 0.025)));
+      float warp = fbm(p * 2.2 + w * 1.8 + t * 0.02);
+      float f = d * 11.0 + warp * 2.6 - t * 0.12;
+      float band = abs(fract(f) - 0.5);
+      float line = smoothstep(0.43, 0.5, band);
+
+      float glow = exp(-d * d * 3.0);
+      float core = exp(-d * d * 13.0);
+      vec3 col = bg;
+      col = mix(col, paper, glow * mix(0.8, 0.08, dark));
+      col = mix(col, accent, core * mix(0.18, 0.26, dark) + glow * 0.04);
+
+      vec3 lineColor = mix(ink, accent, smoothstep(0.95, 0.15, d) * 0.65);
+      float reach = smoothstep(1.45, 0.2, d);
+      col = mix(col, lineColor, line * reach * mix(0.085, 0.12, dark));
+
+      col = mix(bg, col, smoothstep(0.0, 0.6, uv.y));
+      col += (hash(gl_FragCoord.xy + fract(t)) - 0.5) * 0.016;
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `;
+
+  const palettes = {
+    light: { bg: "#f6f5f1", ink: "#17151a", accent: "#e3150d", paper: "#f8ebd4", dark: 0 },
+    dark: { bg: "#111113", ink: "#f3f1ec", accent: "#e3150d", paper: "#f8ebd4", dark: 1 },
+  };
+  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+
+  for (const canvas of document.querySelectorAll<HTMLCanvasElement>("[data-hero-shader]")) {
+    const gl = canvas.getContext("webgl", { antialias: false, alpha: false, premultipliedAlpha: false });
+    if (!gl) continue;
+    const compile = (type: number, source: string) => {
+      const shader = gl.createShader(type)!;
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      return gl.getShaderParameter(shader, gl.COMPILE_STATUS) ? shader : null;
+    };
+    const vs = compile(gl.VERTEX_SHADER, VERTEX);
+    const fs = compile(gl.FRAGMENT_SHADER, FRAGMENT);
+    if (!vs || !fs) continue;
+    const program = gl.createProgram()!;
+    gl.attachShader(program, vs);
+    gl.attachShader(program, fs);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) continue;
+    gl.useProgram(program);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(program, "a");
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    const u = (name: string) => gl.getUniformLocation(program, name);
+    const uniforms = { r: u("r"), t: u("t"), m: u("m"), bg: u("bg"), ink: u("ink"), accent: u("accent"), paper: u("paper"), dark: u("dark") };
+
+    const setPalette = () => {
+      const p = palettes[document.documentElement.dataset.theme === "dark" ? "dark" : "light"];
+      gl.uniform3fv(uniforms.bg, rgb(p.bg));
+      gl.uniform3fv(uniforms.ink, rgb(p.ink));
+      gl.uniform3fv(uniforms.accent, rgb(p.accent));
+      gl.uniform3fv(uniforms.paper, rgb(p.paper));
+      gl.uniform1f(uniforms.dark, p.dark);
+    };
+    const resize = () => {
+      const scale = Math.min(window.devicePixelRatio || 1, 1.5) * 0.75;
+      const width = Math.max(1, Math.round(canvas.clientWidth * scale));
+      const height = Math.max(1, Math.round(canvas.clientHeight * scale));
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+        gl.viewport(0, 0, width, height);
+        gl.uniform2f(uniforms.r, width, height);
+      }
+    };
+
+    const still = matchMedia("(prefers-reduced-motion: reduce)");
+    const pointer = { x: 0, y: 0, tx: 0, ty: 0 };
+    let visible = true;
+    let frame = 0;
+    let elapsed = 8;
+    let last = performance.now();
+
+    const draw = () => {
+      pointer.x += (pointer.tx - pointer.x) * 0.04;
+      pointer.y += (pointer.ty - pointer.y) * 0.04;
+      gl.uniform1f(uniforms.t, elapsed);
+      gl.uniform2f(uniforms.m, pointer.x, pointer.y);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      canvas.classList.add("is-ready");
+    };
+    const loop = (now: number) => {
+      elapsed += Math.min(now - last, 100) / 1000;
+      last = now;
+      draw();
+      frame = requestAnimationFrame(loop);
+    };
+    const update = () => {
+      cancelAnimationFrame(frame);
+      resize();
+      if (still.matches || !visible || document.hidden) { draw(); return; }
+      last = performance.now();
+      frame = requestAnimationFrame(loop);
+    };
+
+    setPalette();
+    new MutationObserver(() => { setPalette(); if (still.matches || !visible) draw(); })
+      .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    new ResizeObserver(update).observe(canvas);
+    new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; update(); }).observe(canvas);
+    document.addEventListener("visibilitychange", update);
+    still.addEventListener("change", update);
+    if (matchMedia("(pointer: fine)").matches) {
+      window.addEventListener("pointermove", (event) => {
+        pointer.tx = event.clientX / window.innerWidth - 0.5;
+        pointer.ty = 0.5 - event.clientY / window.innerHeight;
+      }, { passive: true });
+    }
+    update();
+  }
+</script>

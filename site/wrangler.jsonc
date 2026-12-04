@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "codehawk-site",
+  "compatibility_date": "2026-11-21",
+  "workers_dev": true,
+  "routes": [{ "pattern": "codehawk.app", "custom_domain": true }],
+  "preview_urls": false,
+  "main": "./worker/index.ts",
+  "services": [{ "binding": "SETUP", "service": "codehawk-token", "entrypoint": "SetupApi" }],
+  "assets": {
+    "binding": "ASSETS",
+    "run_worker_first": ["/setup/*"],
+    "directory": "./dist",
+    "html_handling": "force-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}

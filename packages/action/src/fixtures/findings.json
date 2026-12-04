@@ -1,0 +1,31 @@
+{
+  "findings": [
+    {
+      "title": "A session skips the second factor",
+      "severity": "blocker",
+      "kind": "security",
+      "file": "apps/web/src/lib/auth/session.ts",
+      "line": 3,
+      "failing_case": "A password-only session reaches a protected page.",
+      "evidence": "return session;"
+    },
+    {
+      "title": "A retry stays disabled",
+      "severity": "small",
+      "kind": "bug",
+      "file": "apps/web/src/components/setup.tsx",
+      "line": 12,
+      "failing_case": "A failed save leaves the retry button disabled.",
+      "evidence": "setBusy(true)"
+    },
+    {
+      "title": "A count skips the last entry",
+      "severity": "small",
+      "kind": "bug",
+      "file": "apps/web/src/lib/count.ts",
+      "line": 7,
+      "failing_case": "A list with one entry returns zero.",
+      "evidence": "return count - 1;"
+    }
+  ]
+}

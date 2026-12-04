@@ -1,0 +1,67 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "files": {
+    "includes": [
+      "packages/action/src/**",
+      "packages/shared/src/**",
+      "packages/action/scripts/**",
+      "test/**",
+      "test-support/**/*.ts",
+      "*.ts",
+      "packages/worker/src/**",
+      "packages/worker/tests/**",
+      "packages/worker/vitest.config.ts"
+    ]
+  },
+  "formatter": {
+    "enabled": false
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "suspicious": {
+        "noExplicitAny": "error",
+        "noImplicitAnyLet": "off",
+        "noTemplateCurlyInString": "off",
+        "noControlCharactersInRegex": "off",
+        "useIterableCallbackReturn": "off",
+        "noUselessEscapeInString": "off",
+        "noAssignInExpressions": "off",
+        "noNonNullAssertedOptionalChain": "off"
+      },
+      "style": {
+        "noNonNullAssertion": "off",
+        "useTemplate": "off",
+        "useNodejsImportProtocol": "off"
+      },
+      "correctness": {
+        "noUnusedImports": "error",
+        "noUnusedVariables": "warn",
+        "noUnusedFunctionParameters": "off"
+      },
+      "preset": "recommended",
+      "complexity": {
+        "noAdjacentSpacesInRegex": "off",
+        "noCommaOperator": "off",
+        "useIndexOf": "off",
+        "noBannedTypes": "off"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": [
+        "**/*.test.ts",
+        "test/**",
+        "test-support/**"
+      ],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noExplicitAny": "off"
+          }
+        }
+      }
+    }
+  ]
+}

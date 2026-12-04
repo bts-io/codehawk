@@ -1,0 +1,139 @@
+name: Code Hawk weekly review
+
+# Reusable: called from a repository's own schedule or workflow_dispatch workflow.
+# One area a week: security and bug passes, every finding checked by a different model,
+# only checked findings filed as issues by Code Hawk, and one closed summary issue per run.
+on:
+  workflow_call:
+    inputs:
+      token_worker_audience:
+        description: OIDC audience required by a custom Worker.
+        type: string
+        required: false
+        default: ""
+      token_worker_url:
+        description: "Token Worker URL, empty for the hosted Code Hawk Worker"
+        type: string
+        required: false
+        default: ""
+      app_id:
+        description: "Your own App's ID, used only with CODEHAWK_PRIVATE_KEY. Leave empty for the hosted CodeHawk App."
+        type: string
+        required: false
+        default: ""
+      base_branch:
+        description: "The branch to review, empty for the repository's default branch"
+        type: string
+        required: false
+        default: ""
+      area:
+        description: "Area to review instead of this week's (a rule file name without .md)"
+        type: string
+        required: false
+        default: ""
+      dry_run:
+        description: "Print everything and post nothing"
+        type: boolean
+        required: false
+        default: false
+      config_path:
+        description: "The repository config file, read from the reviewed branch"
+        type: string
+        required: false
+        default: .github/codehawk.json
+      runs_on:
+        description: 'Runner labels as JSON, such as "ubuntu-24.04" or ["self-hosted","fly"]'
+        type: string
+        required: false
+        default: '"ubuntu-24.04"'
+      context_tokens:
+        description: "Overrides weekly.context_tokens when not empty"
+        type: string
+        required: false
+        default: ""
+    secrets:
+      CODEHAWK_OPENAI_API_KEY:
+        required: false
+      CODEHAWK_ANTHROPIC_API_KEY:
+        required: false
+      CODEHAWK_GOOGLE_API_KEY:
+        required: false
+      CODEHAWK_GATEWAY_TOKEN:
+        required: false
+      CODEHAWK_PRIVATE_KEY:
+        required: false
+      CODEHAWK_CREDENTIAL_1:
+        required: false
+      CODEHAWK_CREDENTIAL_2:
+        required: false
+      CODEHAWK_CREDENTIAL_3:
+        required: false
+      CODEHAWK_CREDENTIAL_4:
+        required: false
+      CODEHAWK_CREDENTIAL_5:
+        required: false
+      CODEHAWK_CREDENTIAL_6:
+        required: false
+      CODEHAWK_CREDENTIAL_7:
+        required: false
+      CODEHAWK_CREDENTIAL_8:
+        required: false
+
+permissions:
+  contents: read
+  issues: read
+
+jobs:
+  review:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ${{ fromJSON(inputs.runs_on) }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: read
+      id-token: write
+    steps:
+      - name: Check out the branch with its history
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ inputs.base_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+
+      # Read settings and file issues on the caller repository only (the default with no owner given).
+      - name: Mint a Code Hawk token
+        id: bot
+        if: ${{ !inputs.dry_run }}
+        uses: bts-io/codehawk/actions/token@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        with:
+          permissions: '{"contents":"read","issues":"write"}'
+          worker-url: ${{ inputs.token_worker_url }}
+          audience: ${{ inputs.token_worker_audience }}
+          app-id: ${{ inputs.app_id }}
+          private-key: ${{ secrets.CODEHAWK_PRIVATE_KEY }}
+
+      - name: Review the area
+        uses: bts-io/codehawk/actions/weekly-review@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        with:
+          github-token: ${{ steps.bot.outputs.token || github.token }}
+          openai-api-key: ${{ secrets.CODEHAWK_OPENAI_API_KEY }}
+          anthropic-api-key: ${{ secrets.CODEHAWK_ANTHROPIC_API_KEY }}
+          google-api-key: ${{ secrets.CODEHAWK_GOOGLE_API_KEY }}
+          gateway-token: ${{ secrets.CODEHAWK_GATEWAY_TOKEN }}
+          credential-1: ${{ secrets.CODEHAWK_CREDENTIAL_1 }}
+          credential-2: ${{ secrets.CODEHAWK_CREDENTIAL_2 }}
+          credential-3: ${{ secrets.CODEHAWK_CREDENTIAL_3 }}
+          credential-4: ${{ secrets.CODEHAWK_CREDENTIAL_4 }}
+          credential-5: ${{ secrets.CODEHAWK_CREDENTIAL_5 }}
+          credential-6: ${{ secrets.CODEHAWK_CREDENTIAL_6 }}
+          credential-7: ${{ secrets.CODEHAWK_CREDENTIAL_7 }}
+          credential-8: ${{ secrets.CODEHAWK_CREDENTIAL_8 }}
+          config-path: ${{ inputs.config_path }}
+          area: ${{ inputs.area }}
+          dry-run: ${{ inputs.dry_run && 'true' || 'false' }}
+          context-tokens: ${{ inputs.context_tokens }}

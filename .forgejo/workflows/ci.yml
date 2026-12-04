@@ -1,0 +1,39 @@
+name: Code Hawk CI
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: docker
+    container:
+      image: node:24-bookworm
+    timeout-minutes: 20
+    env:
+      TZ: UTC
+      CODEHAWK_SKIP_DOCKER_ISOLATION: '1'
+      GIT_AUTHOR_NAME: Code Hawk CI
+      GIT_AUTHOR_EMAIL: ci@codehawk.invalid
+      GIT_COMMITTER_NAME: Code Hawk CI
+      GIT_COMMITTER_EMAIL: ci@codehawk.invalid
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: https://github.com/oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - run: bun install --frozen-lockfile
+      - name: Install site test dependencies
+        working-directory: site
+        run: bun install --frozen-lockfile
+      - run: bun run verify
+      - name: Enforce coverage for the action and shared packages
+        run: bun run test --project action --project shared --coverage
+      - run: bun packages/action/scripts/public-guard.ts

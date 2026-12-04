@@ -1,0 +1,31 @@
+{
+  "name": "codehawk",
+  "license": "GPL-3.0-or-later",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Automated pull request scans, model-assisted code review, weekly repository review and verified fixes",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc -p packages/shared/tsconfig.json && tsc -p packages/action/tsconfig.json && tsc -p tsconfig.json && tsc -p packages/worker/tsconfig.json",
+    "lint": "biome lint .",
+    "test": "vitest run",
+    "build": "bun packages/action/scripts/build.ts",
+    "check:dist": "bun packages/action/scripts/build.ts --check",
+    "verify": "bun run lint && bun run typecheck && bun run test && bun run check:dist"
+  },
+  "packageManager": "bun@1.4.2",
+  "workspaces": [
+    "packages/*"
+  ],
+  "devDependencies": {
+    "@biomejs/biome": "2.5.14",
+    "@types/node": "24.19.2",
+    "@vitest/coverage-v8": "4.1.11",
+    "fast-check": "4.11.0",
+    "typescript": "5.9.3",
+    "vitest": "4.1.11"
+  }
+}

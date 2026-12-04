@@ -1,0 +1,702 @@
+name: Code Hawk PR scan
+
+# Reusable: called only from a repository's own workflow on the pull_request trigger.
+# Free scanners (Semgrep CE, Gitleaks, zizmor, OSV-Scanner) on the PR head, posted by the Code Hawk App.
+on:
+  workflow_call:
+    inputs:
+      token_worker_audience:
+        description: OIDC audience required by a custom Worker.
+        type: string
+        required: false
+        default: ""
+      token_worker_url:
+        description: "Token Worker URL, empty for the hosted Code Hawk Worker"
+        type: string
+        required: false
+        default: ""
+      review_drafts:
+        description: "Also run on draft pull requests (a release pull request that fills up as a draft)"
+        type: boolean
+        required: false
+        default: false
+      app_id:
+        description: "Your own App's ID, used only with CODEHAWK_PRIVATE_KEY. Leave empty for the hosted CodeHawk App."
+        type: string
+        required: false
+        default: ""
+      runs_on:
+        description: 'Runner labels as JSON, such as "ubuntu-24.04" or ["self-hosted","fly"]'
+        type: string
+        required: false
+        default: '"ubuntu-24.04"'
+    secrets:
+      CODEHAWK_PRIVATE_KEY:
+        required: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  run:
+    name: Validate scan refs
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Validate pull request commit identifiers
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+
+  line-scan:
+    needs: run
+    name: Static scans
+    if: ${{ github.event_name == 'pull_request' && (inputs.review_drafts || !github.event.pull_request.draft) }}
+    runs-on: ${{ fromJSON(inputs.runs_on) }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the PR head and history
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install reviewdog
+        uses: reviewdog/action-setup@d8edfce3dd5e1ec6978745e801f9c50b5ef80252 # v1.4.0
+        with:
+          reviewdog_version: v0.21.0
+
+      - name: Scan without repository credentials
+        env:
+          SCANNER: semgrep
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GITLEAKS_CONFIG_TOML: |
+            [extend]
+            useDefault = true
+        run: |
+          report_dir="$RUNNER_TEMP/pr-scan-$SCANNER"
+          mkdir -p "$report_dir"
+          args=(--rm --user "$(id -u):$(id -g)" -e HOME=/tmp
+            -v "$GITHUB_WORKSPACE:/src:ro" -v "$report_dir:/out" -w /src)
+          case "$SCANNER" in
+            semgrep)
+              docker run "${args[@]}" semgrep/semgrep:1.120.0 \
+                semgrep scan --oss-only --metrics=off --disable-version-check \
+                --config p/typescript --config p/javascript --config p/python \
+                --config p/secrets --config p/github-actions \
+                --quiet --sarif --output /out/raw.sarif .
+              ;;
+            gitleaks)
+              git cat-file -e "$BASE_SHA^{commit}"
+              docker run "${args[@]}" -e GITLEAKS_CONFIG_TOML \
+                ghcr.io/gitleaks/gitleaks:v8.24.3 git /src \
+                --log-opts="$BASE_SHA..$HEAD_SHA" --redact=100 \
+                --report-format=sarif --report-path=/out/raw.sarif \
+                --exit-code=0 --no-banner --log-level=error
+              ;;
+            zizmor)
+              docker run "${args[@]}" ghcr.io/zizmorcore/zizmor:1.32.0 \
+                --offline --format=sarif .github/workflows/ > "$report_dir/raw.sarif"
+              ;;
+          esac
+
+      - name: Keep rule descriptions and locations without source snippets
+        env:
+          SCANNER: semgrep
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from urllib.parse import unquote, urlparse
+
+          root = Path(os.environ['RUNNER_TEMP']) / ('pr-scan-' + os.environ['SCANNER'])
+          raw = json.loads((root / 'raw.sarif').read_text())
+          runs = []
+          for run in raw['runs']:
+              driver = run['tool']['driver']
+              rules = {rule['id']: rule for rule in driver.get('rules', [])}
+              results = []
+              for result in run.get('results', []):
+                  rule_id = result.get('ruleId', 'security-finding')
+                  rule = rules.get(rule_id, {})
+                  title = rule.get('shortDescription', {}).get('text') or rule_id
+                  title = title.replace('\u2014', '.').replace('\u2013', '-').replace(';', '.')
+                  title = ' '.join(title.split()).rstrip('.')
+                  locations = []
+                  for location in result.get('locations', []):
+                      physical = location.get('physicalLocation', {})
+                      artifact = physical.get('artifactLocation', {})
+                      uri = artifact.get('uri', '')
+                      path = unquote(urlparse(uri).path)
+                      if path.startswith('/src/'):
+                          path = path[len('/src/'):]
+                      path = path.removeprefix('./')
+                      if not path or path.startswith('/') or '..' in Path(path).parts:
+                          continue
+                      region = physical.get('region', {})
+                      if not region.get('startLine'):
+                          continue
+                      locations.append({'physicalLocation': {
+                          'artifactLocation': {'uri': path},
+                          'region': {key: value for key, value in region.items()
+                                     if key in ('startLine', 'endLine', 'startColumn', 'endColumn')},
+                      }})
+                  results.append({
+                      'ruleId': rule_id,
+                      'level': result.get('level', 'warning'),
+                      'message': {'text': f'{title}. Review this location.'},
+                      'locations': locations,
+                  })
+              runs.append({'tool': {'driver': {'name': driver['name']}}, 'results': results})
+          (root / 'review.sarif').write_text(json.dumps({'version': '2.1.0', 'runs': runs}))
+          (root / 'raw.sarif').unlink()
+          PY
+
+      - name: Show findings when the PR token cannot comment
+        if: steps.posting.outputs.enabled != 'true'
+        env:
+          SCANNER: semgrep
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          echo 'The Code Hawk token is unavailable. Findings follow in this log.'
+          filter=added
+          if [ "$SCANNER" = gitleaks ]; then filter=nofilter; fi
+          reviewdog -f=sarif -name="$SCANNER" -reporter=local \
+            -diff="git diff $BASE_SHA...$HEAD_SHA" -filter-mode="$filter" \
+            -fail-level=none < "$RUNNER_TEMP/pr-scan-$SCANNER/review.sarif"
+
+      - name: Scan without repository credentials for gitleaks
+        env:
+          SCANNER: gitleaks
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GITLEAKS_CONFIG_TOML: |
+            [extend]
+            useDefault = true
+        run: |
+          report_dir="$RUNNER_TEMP/pr-scan-$SCANNER"
+          mkdir -p "$report_dir"
+          args=(--rm --user "$(id -u):$(id -g)" -e HOME=/tmp
+            -v "$GITHUB_WORKSPACE:/src:ro" -v "$report_dir:/out" -w /src)
+          case "$SCANNER" in
+            semgrep)
+              docker run "${args[@]}" semgrep/semgrep:1.120.0 \
+                semgrep scan --oss-only --metrics=off --disable-version-check \
+                --config p/typescript --config p/javascript --config p/python \
+                --config p/secrets --config p/github-actions \
+                --quiet --sarif --output /out/raw.sarif .
+              ;;
+            gitleaks)
+              git cat-file -e "$BASE_SHA^{commit}"
+              docker run "${args[@]}" -e GITLEAKS_CONFIG_TOML \
+                ghcr.io/gitleaks/gitleaks:v8.24.3 git /src \
+                --log-opts="$BASE_SHA..$HEAD_SHA" --redact=100 \
+                --report-format=sarif --report-path=/out/raw.sarif \
+                --exit-code=0 --no-banner --log-level=error
+              ;;
+            zizmor)
+              docker run "${args[@]}" ghcr.io/zizmorcore/zizmor:1.32.0 \
+                --offline --format=sarif .github/workflows/ > "$report_dir/raw.sarif"
+              ;;
+          esac
+
+      - name: Keep rule descriptions and locations without source snippets for gitleaks
+        env:
+          SCANNER: gitleaks
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from urllib.parse import unquote, urlparse
+
+          root = Path(os.environ['RUNNER_TEMP']) / ('pr-scan-' + os.environ['SCANNER'])
+          raw = json.loads((root / 'raw.sarif').read_text())
+          runs = []
+          for run in raw['runs']:
+              driver = run['tool']['driver']
+              rules = {rule['id']: rule for rule in driver.get('rules', [])}
+              results = []
+              for result in run.get('results', []):
+                  rule_id = result.get('ruleId', 'security-finding')
+                  rule = rules.get(rule_id, {})
+                  title = rule.get('shortDescription', {}).get('text') or rule_id
+                  title = title.replace('\u2014', '.').replace('\u2013', '-').replace(';', '.')
+                  title = ' '.join(title.split()).rstrip('.')
+                  locations = []
+                  for location in result.get('locations', []):
+                      physical = location.get('physicalLocation', {})
+                      artifact = physical.get('artifactLocation', {})
+                      uri = artifact.get('uri', '')
+                      path = unquote(urlparse(uri).path)
+                      if path.startswith('/src/'):
+                          path = path[len('/src/'):]
+                      path = path.removeprefix('./')
+                      if not path or path.startswith('/') or '..' in Path(path).parts:
+                          continue
+                      region = physical.get('region', {})
+                      if not region.get('startLine'):
+                          continue
+                      locations.append({'physicalLocation': {
+                          'artifactLocation': {'uri': path},
+                          'region': {key: value for key, value in region.items()
+                                     if key in ('startLine', 'endLine', 'startColumn', 'endColumn')},
+                      }})
+                  results.append({
+                      'ruleId': rule_id,
+                      'level': result.get('level', 'warning'),
+                      'message': {'text': f'{title}. Review this location.'},
+                      'locations': locations,
+                  })
+              runs.append({'tool': {'driver': {'name': driver['name']}}, 'results': results})
+          (root / 'review.sarif').write_text(json.dumps({'version': '2.1.0', 'runs': runs}))
+          (root / 'raw.sarif').unlink()
+          PY
+
+      - name: Show findings when the PR token cannot comment for gitleaks
+        if: steps.posting.outputs.enabled != 'true'
+        env:
+          SCANNER: gitleaks
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          echo 'The Code Hawk token is unavailable. Findings follow in this log.'
+          filter=added
+          if [ "$SCANNER" = gitleaks ]; then filter=nofilter; fi
+          reviewdog -f=sarif -name="$SCANNER" -reporter=local \
+            -diff="git diff $BASE_SHA...$HEAD_SHA" -filter-mode="$filter" \
+            -fail-level=none < "$RUNNER_TEMP/pr-scan-$SCANNER/review.sarif"
+
+      - name: Scan without repository credentials for zizmor
+        env:
+          SCANNER: zizmor
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GITLEAKS_CONFIG_TOML: |
+            [extend]
+            useDefault = true
+        run: |
+          report_dir="$RUNNER_TEMP/pr-scan-$SCANNER"
+          mkdir -p "$report_dir"
+          args=(--rm --user "$(id -u):$(id -g)" -e HOME=/tmp
+            -v "$GITHUB_WORKSPACE:/src:ro" -v "$report_dir:/out" -w /src)
+          case "$SCANNER" in
+            semgrep)
+              docker run "${args[@]}" semgrep/semgrep:1.120.0 \
+                semgrep scan --oss-only --metrics=off --disable-version-check \
+                --config p/typescript --config p/javascript --config p/python \
+                --config p/secrets --config p/github-actions \
+                --quiet --sarif --output /out/raw.sarif .
+              ;;
+            gitleaks)
+              git cat-file -e "$BASE_SHA^{commit}"
+              docker run "${args[@]}" -e GITLEAKS_CONFIG_TOML \
+                ghcr.io/gitleaks/gitleaks:v8.24.3 git /src \
+                --log-opts="$BASE_SHA..$HEAD_SHA" --redact=100 \
+                --report-format=sarif --report-path=/out/raw.sarif \
+                --exit-code=0 --no-banner --log-level=error
+              ;;
+            zizmor)
+              docker run "${args[@]}" ghcr.io/zizmorcore/zizmor:1.32.0 \
+                --offline --format=sarif .github/workflows/ > "$report_dir/raw.sarif"
+              ;;
+          esac
+
+      - name: Keep rule descriptions and locations without source snippets for zizmor
+        env:
+          SCANNER: zizmor
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from urllib.parse import unquote, urlparse
+
+          root = Path(os.environ['RUNNER_TEMP']) / ('pr-scan-' + os.environ['SCANNER'])
+          raw = json.loads((root / 'raw.sarif').read_text())
+          runs = []
+          for run in raw['runs']:
+              driver = run['tool']['driver']
+              rules = {rule['id']: rule for rule in driver.get('rules', [])}
+              results = []
+              for result in run.get('results', []):
+                  rule_id = result.get('ruleId', 'security-finding')
+                  rule = rules.get(rule_id, {})
+                  title = rule.get('shortDescription', {}).get('text') or rule_id
+                  title = title.replace('\u2014', '.').replace('\u2013', '-').replace(';', '.')
+                  title = ' '.join(title.split()).rstrip('.')
+                  locations = []
+                  for location in result.get('locations', []):
+                      physical = location.get('physicalLocation', {})
+                      artifact = physical.get('artifactLocation', {})
+                      uri = artifact.get('uri', '')
+                      path = unquote(urlparse(uri).path)
+                      if path.startswith('/src/'):
+                          path = path[len('/src/'):]
+                      path = path.removeprefix('./')
+                      if not path or path.startswith('/') or '..' in Path(path).parts:
+                          continue
+                      region = physical.get('region', {})
+                      if not region.get('startLine'):
+                          continue
+                      locations.append({'physicalLocation': {
+                          'artifactLocation': {'uri': path},
+                          'region': {key: value for key, value in region.items()
+                                     if key in ('startLine', 'endLine', 'startColumn', 'endColumn')},
+                      }})
+                  results.append({
+                      'ruleId': rule_id,
+                      'level': result.get('level', 'warning'),
+                      'message': {'text': f'{title}. Review this location.'},
+                      'locations': locations,
+                  })
+              runs.append({'tool': {'driver': {'name': driver['name']}}, 'results': results})
+          (root / 'review.sarif').write_text(json.dumps({'version': '2.1.0', 'runs': runs}))
+          (root / 'raw.sarif').unlink()
+          PY
+
+      - name: Show findings when the PR token cannot comment for zizmor
+        if: steps.posting.outputs.enabled != 'true'
+        env:
+          SCANNER: zizmor
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          echo 'The Code Hawk token is unavailable. Findings follow in this log.'
+          filter=added
+          if [ "$SCANNER" = gitleaks ]; then filter=nofilter; fi
+          reviewdog -f=sarif -name="$SCANNER" -reporter=local \
+            -diff="git diff $BASE_SHA...$HEAD_SHA" -filter-mode="$filter" \
+            -fail-level=none < "$RUNNER_TEMP/pr-scan-$SCANNER/review.sarif"
+
+      - name: Keep line scan reports
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: codehawk-line-scan
+          path: |
+            ${{ runner.temp }}/pr-scan-semgrep/review.sarif
+            ${{ runner.temp }}/pr-scan-gitleaks/review.sarif
+            ${{ runner.temp }}/pr-scan-zizmor/review.sarif
+          retention-days: 1
+          if-no-files-found: error
+
+  line-scan-report:
+    needs: line-scan
+    if: ${{ github.event_name == 'pull_request' && (inputs.review_drafts || !github.event.pull_request.draft) }}
+    runs-on: ${{ fromJSON(inputs.runs_on) }}
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+    steps:
+      - name: Download scan inputs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: codehawk-line-scan
+          path: ${{ runner.temp }}
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - name: Install the posting tool
+        env:
+          REVIEWDOG_VERSION: v0.21.0
+        run: |
+          set -euo pipefail
+          archive=reviewdog_0.21.0_Linux_x86_64.tar.gz
+          root="https://github.com/reviewdog/reviewdog/releases/download/$REVIEWDOG_VERSION"
+          mkdir -p "$RUNNER_TEMP/codehawk-reviewdog"
+          cd "$RUNNER_TEMP/codehawk-reviewdog"
+          curl --fail --silent --show-error --location "$root/$archive" -o "$archive"
+          curl --fail --silent --show-error --location "$root/checksums.txt" -o checksums.txt
+          awk -v archive="$archive" '$2 == archive { print }' checksums.txt > selected.txt
+          test -s selected.txt
+          sha256sum --check selected.txt
+          tar -xzf "$archive" reviewdog
+          echo "$RUNNER_TEMP/codehawk-reviewdog" >> "$GITHUB_PATH"
+      - name: Check scan posting credentials
+        id: posting
+        env:
+          IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+          IS_DEPENDABOT: ${{ github.actor == 'dependabot[bot]' || github.event.pull_request.user.login == 'dependabot[bot]' }}
+          HAS_APP_KEY: ${{ secrets.CODEHAWK_PRIVATE_KEY != '' }}
+        run: |
+          if [ "$IS_FORK" != true ] && [ "$IS_DEPENDABOT" != true ] &&
+            { [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ "$HAS_APP_KEY" = true ]; }; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mint scan posting token
+        if: steps.posting.outputs.enabled == 'true'
+        id: app-token
+        uses: bts-io/codehawk/actions/token@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        with:
+          permissions: '{"contents":"read","pull_requests":"write"}'
+          worker-url: ${{ inputs.token_worker_url }}
+          audience: ${{ inputs.token_worker_audience }}
+          app-id: ${{ inputs.app_id }}
+          private-key: ${{ secrets.CODEHAWK_PRIVATE_KEY }}
+
+      - name: Comment on scan findings
+        if: steps.posting.outputs.enabled == 'true'
+        env:
+          SCANNER: semgrep
+          REVIEWDOG_GITHUB_API_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          # reviewdog only needs a .git entry to resolve paths. This job never checks out pull request code.
+          root="$RUNNER_TEMP/codehawk-reviewdog-root"
+          mkdir -p "$root/.git"
+          cd "$root"
+          filter=added
+          if [ "$SCANNER" = gitleaks ]; then filter=nofilter; fi
+          reviewdog -f=sarif -name="$SCANNER" -reporter=github-pr-review \
+            -filter-mode="$filter" -fail-level=none < "$RUNNER_TEMP/pr-scan-$SCANNER/review.sarif"
+
+      - name: Comment on scan findings for gitleaks
+        if: steps.posting.outputs.enabled == 'true'
+        env:
+          SCANNER: gitleaks
+          REVIEWDOG_GITHUB_API_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          # reviewdog only needs a .git entry to resolve paths. This job never checks out pull request code.
+          root="$RUNNER_TEMP/codehawk-reviewdog-root"
+          mkdir -p "$root/.git"
+          cd "$root"
+          filter=added
+          if [ "$SCANNER" = gitleaks ]; then filter=nofilter; fi
+          reviewdog -f=sarif -name="$SCANNER" -reporter=github-pr-review \
+            -filter-mode="$filter" -fail-level=none < "$RUNNER_TEMP/pr-scan-$SCANNER/review.sarif"
+
+      - name: Comment on scan findings for zizmor
+        if: steps.posting.outputs.enabled == 'true'
+        env:
+          SCANNER: zizmor
+          REVIEWDOG_GITHUB_API_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          # reviewdog only needs a .git entry to resolve paths. This job never checks out pull request code.
+          root="$RUNNER_TEMP/codehawk-reviewdog-root"
+          mkdir -p "$root/.git"
+          cd "$root"
+          filter=added
+          if [ "$SCANNER" = gitleaks ]; then filter=nofilter; fi
+          reviewdog -f=sarif -name="$SCANNER" -reporter=github-pr-review \
+            -filter-mode="$filter" -fail-level=none < "$RUNNER_TEMP/pr-scan-$SCANNER/review.sarif"
+
+
+  osv:
+    needs: run
+    name: Dependency vulnerabilities
+    if: ${{ github.event_name == 'pull_request' && (inputs.review_drafts || !github.event.pull_request.draft) }}
+    runs-on: ${{ fromJSON(inputs.runs_on) }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the PR head and history
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Collect dependency files from base and head without executing project code
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          from pathlib import Path
+
+          root = Path(os.environ['RUNNER_TEMP']) / 'pr-scan-osv'
+          lock_names = {'package-lock.json', 'Pipfile.lock', 'poetry.lock', 'uv.lock',
+                        'pdm.lock', 'pylock.toml', 'requirements.txt'}
+          inventory = {}
+          for side in ('base', 'head'):
+              dest = root / side
+              dest.mkdir(parents=True, exist_ok=True)
+              entries = subprocess.check_output([
+                  'git', 'ls-tree', '-rz', os.environ[side.upper() + '_SHA'],
+              ]).split(b'\0')
+              inventory[side] = {'files': [], 'pyprojects': []}
+              for entry in filter(None, entries):
+                  metadata, name = entry.split(b'\t', 1)
+                  mode, kind, oid = metadata.split()
+                  path = Path(os.fsdecode(name))
+                  if kind != b'blob' or mode not in (b'100644', b'100755'):
+                      continue
+                  if path.name == 'pyproject.toml':
+                      inventory[side]['pyprojects'].append(str(path))
+                  if path.name not in lock_names and not (
+                      path.name.startswith('requirements') and path.suffix == '.txt'
+                  ):
+                      continue
+                  target = dest / path
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  target.write_bytes(subprocess.check_output(['git', 'cat-file', 'blob', oid]))
+                  inventory[side]['files'].append(str(path))
+          (root / 'inventory.json').write_text(json.dumps(inventory))
+          PY
+
+      - name: Scan the same dependency paths at base and head
+        id: reports
+        run: |
+          report_dir="$RUNNER_TEMP/pr-scan-osv"
+          for side in base head; do
+            status=0
+            docker run --rm --user "$(id -u):$(id -g)" \
+              -v "$report_dir/$side:/src:ro" -v "$report_dir:/out" \
+              ghcr.io/google/osv-scanner:v2.3.3 scan source \
+              --recursive --no-ignore --no-resolve --allow-no-lockfiles \
+              --format=json --output="/out/$side.json" /src || status=$?
+            if [ "$status" -ne 0 ] && [ "$status" -ne 1 ]; then
+              exit "$status"
+            fi
+            test -s "$report_dir/$side.json"
+          done
+          workspace_reports=$(mktemp -d "$GITHUB_WORKSPACE/.pr-scan-osv.XXXXXX")
+          echo "dir=${workspace_reports##*/}" >> "$GITHUB_OUTPUT"
+          cp "$report_dir/base.json" "$report_dir/head.json" "$workspace_reports/"
+
+      - name: Compare OSV results with the base branch
+        uses: google/osv-scanner-action/osv-reporter-action@8018483926dd235b3013d8c88023e644b9f8e09e # v2.3.3
+        with:
+          scan-args: |
+            --old=${{ steps.reports.outputs.dir }}/base.json
+            --new=${{ steps.reports.outputs.dir }}/head.json
+            --output=${{ steps.reports.outputs.dir }}/new.sarif
+            --gh-annotations=false
+            --fail-on-vuln=false
+
+      - name: Prepare one summary with new vulnerability counts
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPORT_DIR: ${{ steps.reports.outputs.dir }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report_dir = Path(os.environ['REPORT_DIR'])
+          report = json.loads((report_dir / 'new.sarif').read_text())
+          results = [r for run in report['runs'] for r in run.get('results', [])]
+          ids = sorted({r['ruleId'] for r in results})
+          inventory = json.loads((Path(os.environ['RUNNER_TEMP']) / 'pr-scan-osv/inventory.json').read_text())
+          head = inventory['head']
+          lines = ['<!-- pr-scan-osv -->', '### Dependency scan', '',
+                   f"OSV found {len(ids)} new vulnerability IDs in {len(results)} findings compared with the base branch.",
+                   f"Scanned {len(head['files'])} dependency files at `{os.environ['HEAD_SHA'][:12]}`.",
+                   'Findings are advisory and do not block this PR.']
+          if ids:
+              lines += ['', 'Vulnerability IDs: ' + ', '.join(f'`{item}`' for item in ids[:50]) + '.']
+              if len(ids) > 50:
+                  lines += [f'{len(ids) - 50} more vulnerability IDs are omitted from this summary.']
+          if head['pyprojects']:
+              lines += ['', 'Python pyproject manifests declare version ranges. OSV scans any supported Python lockfiles or requirements files present, but does not resolve these manifests.']
+          body = '\n'.join(lines)
+          (report_dir / 'comment.json').write_text(json.dumps({'body': body}))
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              summary.write(body + '\n')
+          PY
+
+      - name: Keep dependency report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: codehawk-osv
+          path: ${{ steps.reports.outputs.dir }}/comment.json
+          retention-days: 1
+          if-no-files-found: error
+      - name: Remove dependency reports
+        if: ${{ always() }}
+        env:
+          REPORT_DIR: ${{ steps.reports.outputs.dir }}
+        run: |
+          rm -rf -- "$RUNNER_TEMP/pr-scan-osv"
+          if [[ "$REPORT_DIR" == .pr-scan-osv.* ]]; then
+            rm -rf -- "${GITHUB_WORKSPACE:?}/${REPORT_DIR:?}"
+          fi
+
+  osv-report:
+    needs: osv
+    if: ${{ github.event_name == 'pull_request' && (inputs.review_drafts || !github.event.pull_request.draft) }}
+    runs-on: ${{ fromJSON(inputs.runs_on) }}
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+    steps:
+      - name: Download scan inputs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: codehawk-osv
+          path: .pr-scan-osv-report
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - name: Locate the downloaded report
+        id: reports
+        run: echo 'dir=.pr-scan-osv-report' >> "$GITHUB_OUTPUT"
+      - name: Check scan posting credentials
+        id: posting
+        env:
+          IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+          IS_DEPENDABOT: ${{ github.actor == 'dependabot[bot]' || github.event.pull_request.user.login == 'dependabot[bot]' }}
+          HAS_APP_KEY: ${{ secrets.CODEHAWK_PRIVATE_KEY != '' }}
+        run: |
+          if [ "$IS_FORK" != true ] && [ "$IS_DEPENDABOT" != true ] &&
+            { [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ "$HAS_APP_KEY" = true ]; }; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mint scan posting token
+        if: steps.posting.outputs.enabled == 'true'
+        id: app-token
+        uses: bts-io/codehawk/actions/token@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        with:
+          permissions: '{"pull_requests":"write"}'
+          worker-url: ${{ inputs.token_worker_url }}
+          audience: ${{ inputs.token_worker_audience }}
+          app-id: ${{ inputs.app_id }}
+          private-key: ${{ secrets.CODEHAWK_PRIVATE_KEY }}
+
+      - name: Create or update the dependency summary comment
+        if: steps.posting.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BOT_LOGIN: ${{ steps.app-token.outputs.app-slug }}[bot]
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          REPORT_DIR: ${{ steps.reports.outputs.dir }}
+        run: |
+          gh api --paginate --slurp "repos/$REPO/issues/$PR/comments?per_page=100" > "$REPORT_DIR/comments.json"
+          comment_id=$(python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          pages = json.loads((Path(os.environ['REPORT_DIR']) / 'comments.json').read_text())
+          matches = [c['id'] for page in pages for c in page
+                     if c['user']['login'] == os.environ['BOT_LOGIN']
+                     and c.get('body', '').startswith('<!-- pr-scan-osv -->')]
+          print(matches[0] if matches else '')
+          PY
+          )
+          if [ -n "$comment_id" ]; then
+            gh api --method PATCH "repos/$REPO/issues/comments/$comment_id" \
+              --input "$REPORT_DIR/comment.json" > /dev/null
+          else
+            gh api --method POST "repos/$REPO/issues/$PR/comments" \
+              --input "$REPORT_DIR/comment.json" > /dev/null
+          fi

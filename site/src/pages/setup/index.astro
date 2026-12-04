@@ -1,0 +1,85 @@
+---
+import SetupLayout from "../../layouts/SetupLayout.astro";
+import { installUrl } from "../../../site-config.mjs";
+---
+<SetupLayout>
+  <div class="setup-intro">
+    <p class="kicker">Setup checklist</p>
+    <h1 class="serif">Set up <em>Code Hawk.</em></h1>
+    <p class="setup-deck">Five short steps take you from installing the App to your first review. Your model key goes straight into GitHub. This page never asks for it and keeps nothing in your browser.</p>
+  </div>
+  <p id="install-request" class="setup-notice" role="status" hidden>GitHub sent your install request to an organisation owner. When they approve it, come back here and sign in to finish setup.</p>
+  <p id="setup-error" class="setup-error" role="alert"></p>
+  <p id="setup-status" class="setup-status" role="status">Checking your sign-in.</p>
+  <ol class="setup-steps" role="list">
+    <li id="step-install" class="setup-step">
+      <h2 class="setup-step-title">Install the GitHub App <span class="setup-badge" data-done-badge hidden>Done</span></h2>
+      <div data-step-todo>
+        <p>Choose the repositories where Code Hawk should run. GitHub brings you back here when you are done.</p>
+        <a class="pill pill-solid" href={installUrl}>Install the CodeHawk App <span aria-hidden="true">↗</span></a>
+      </div>
+      <p data-step-done hidden>The App is installed. It opens a <strong>Set up Code Hawk</strong> pull request in each repository you chose. Large installs can take a while.</p>
+    </li>
+    <li id="step-model" class="setup-step">
+      <h2 class="setup-step-title">Choose a model <span class="setup-badge" data-done-badge hidden>Done</span></h2>
+      <section id="signed-out" hidden>
+        <p>Sign in with GitHub to choose a repository, a provider and a model. Code Hawk uses your sign-in only to see which repositories you can change. The CodeHawk App opens the pull request.</p>
+        <a class="pill pill-solid" href="/setup/api/login">Sign in with GitHub</a>
+      </section>
+      <section id="signed-in" hidden>
+        <div class="setup-session"><span id="identity"></span><button id="sign-out" class="pill pill-small" type="button">Sign out</button></div>
+        <label for="repository">Repository</label><select id="repository"><option value="">Choose a repository</option></select>
+        <p id="no-repositories" hidden>No repositories found. Install the CodeHawk App on a repository you can write to, then reload this page.</p>
+        <p id="truncated" hidden>Showing the first repositories only.</p>
+        <form id="settings" hidden>
+          <fieldset id="settings-fields">
+            <legend>Models</legend>
+            <label for="provider">Provider</label><select id="provider" data-field="provider"></select><p data-error-for="provider" class="setup-error setup-field-error"></p>
+            <p id="key-note"></p>
+            <p id="file-connection" hidden>The provider <code id="file-provider"></code> and model <code id="file-model"></code> come from <code>.github/codehawk.json</code>. Edit them in that file, or select a provider above to switch. See the <a href="/docs/reference/config/">configuration reference</a>.</p>
+            <div id="cloudflare" hidden>
+              <label for="account-id">Account ID</label><input id="account-id" data-field="cloudflare.account_id" maxlength="64" pattern="[A-Za-z0-9_-]+" /><p data-error-for="cloudflare.account_id" class="setup-error setup-field-error"></p>
+              <label for="gateway-id">Gateway ID</label><input id="gateway-id" data-field="cloudflare.gateway_id" maxlength="64" pattern="[A-Za-z0-9_-]+" /><p data-error-for="cloudflare.gateway_id" class="setup-error setup-field-error"></p>
+              <label for="upstream">Upstream provider</label><select id="upstream" data-field="cloudflare.upstream"></select>
+            </div>
+            <div id="default-model"><label for="model">Default model</label><select id="model" data-field="model"></select><p data-error-for="model" class="setup-error setup-field-error"></p></div>
+            <h3>Per job</h3><table><thead><tr><th scope="col">Job</th><th scope="col">Model</th></tr></thead><tbody id="jobs"></tbody></table>
+          </fieldset>
+          <fieldset><legend>Spend caps</legend><p>Amounts are in USD. Leave an amount empty to use the default cap.</p><div id="caps" class="setup-grid"></div></fieldset>
+          <button id="save" class="pill pill-solid" type="submit">Open pull request</button>
+        </form>
+        <p id="result" role="status"></p>
+      </section>
+    </li>
+    <li id="step-key" class="setup-step">
+      <h2 class="setup-step-title">Add your model key</h2>
+      <p data-step-todo>Choose a repository and provider first. This step then names the Actions secret to create.</p>
+      <div data-step-ready hidden>
+        <p>In <strong id="key-repository"></strong>, create a repository secret with this name and paste your key as its value.</p>
+        <div class="setup-copy">
+          <code id="secret-name"></code>
+          <button id="copy-secret" class="pill pill-small" type="button" hidden>Copy name</button>
+          <span id="copy-status" class="visually-hidden" role="status"></span>
+        </div>
+        <a id="secret-link" class="pill" target="_blank" rel="noopener noreferrer">Open the repository's secret settings <span aria-hidden="true">↗</span></a>
+        <p>You can do this before or after merging. Until the key exists, the static scan still runs and the review explains what is missing.</p>
+      </div>
+      <p id="key-custom" hidden>See the <a href="/docs/reference/config/">configuration reference</a> for the Actions secret your file's provider uses.</p>
+    </li>
+    <li id="step-merge" class="setup-step">
+      <h2 class="setup-step-title">Merge the setup pull request</h2>
+      <p data-step-todo>Choose a repository first. This step then links to its setup pull request.</p>
+      <div data-step-ready hidden>
+        <p>Review the workflow and settings, then merge into the default branch. Settings apply after the merge.</p>
+        <a id="pull-link" class="pill" target="_blank" rel="noopener noreferrer">Open the setup pull request <span aria-hidden="true">↗</span></a>
+      </div>
+      <p id="no-pull" hidden>No setup pull request is open, so the settings above come from the default branch. If you already merged it, you can skip this step. Saving a change opens a new pull request to merge. If the App never opened one, see <a href="/docs/getting-started/repository-setup/#setup-pull-request-on-installation">setup pull request troubleshooting</a>.</p>
+    </li>
+    <li id="step-review" class="setup-step">
+      <h2 class="setup-step-title">Open a pull request</h2>
+      <p>Open a non-draft pull request from a branch in the same repository. The static scan and model review run in the <strong>Actions</strong> tab, and CodeHawk App posts the review on the pull request. If the review reports an invalid key or model, follow its message or the <a href="/docs/reference/troubleshooting/">troubleshooting guide</a>.</p>
+    </li>
+  </ol>
+  <noscript><p>Enable JavaScript to sign in and choose settings. You can also follow the <a href="/docs/getting-started/">getting started guide</a>.</p></noscript>
+  <script>import "../../setup/page";</script>
+</SetupLayout>

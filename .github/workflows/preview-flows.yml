@@ -1,0 +1,271 @@
+name: Code Hawk preview flows
+
+# Reusable: called only from a repository workflow on the pull_request trigger.
+on:
+  workflow_call:
+    inputs:
+      token_worker_url:
+        description: "Token Worker URL, empty for the hosted Code Hawk Worker"
+        type: string
+        required: false
+        default: ""
+      token_worker_audience:
+        description: "OIDC audience for a custom Worker"
+        type: string
+        required: false
+        default: ""
+      app_id:
+        description: "Your own App's ID, used only with CODEHAWK_PRIVATE_KEY. Leave empty for the hosted CodeHawk App."
+        type: string
+        required: false
+        default: ""
+      preview_environments:
+        description: "Deployment environment patterns to test"
+        type: string
+        required: true
+      preview_hosts:
+        description: "Allowed preview hostnames or wildcard suffixes"
+        type: string
+        required: true
+      preview_creators:
+        description: "Allowed deployment and status creator logins"
+        type: string
+        required: true
+      preview_label:
+        description: "Label required before testing the preview"
+        type: string
+        required: false
+        default: "hawk-browser-flows"
+      preview_bypass:
+        description: "Protection bypass kind, none, vercel or cloudflare-access"
+        type: string
+        required: false
+        default: "none"
+      preview_wait_seconds:
+        description: "Seconds to poll for a preview, from 30 to 1800"
+        type: string
+        required: false
+        default: "600"
+      s3_endpoint:
+        description: "Private S3-compatible API endpoint for recordings"
+        type: string
+        required: true
+      s3_bucket:
+        description: "Private recordings bucket with a 30-day expiry rule"
+        type: string
+        required: true
+      s3_region:
+        description: "Storage region, auto for R2"
+        type: string
+        required: false
+        default: "auto"
+      flows_path:
+        description: "Flows file in the caller checkout"
+        type: string
+        required: false
+        default: ".github/codehawk-flows.json"
+      playwright_image:
+        description: "Playwright image matching the caller dependency"
+        type: string
+        required: false
+        default: "mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27"
+    secrets:
+      CODEHAWK_OPENAI_API_KEY:
+        required: false
+      CODEHAWK_ANTHROPIC_API_KEY:
+        required: false
+      CODEHAWK_GOOGLE_API_KEY:
+        required: false
+      CODEHAWK_GATEWAY_TOKEN:
+        required: false
+      CODEHAWK_PRIVATE_KEY:
+        required: false
+      CODEHAWK_CREDENTIAL_1:
+        required: false
+      CODEHAWK_CREDENTIAL_2:
+        required: false
+      CODEHAWK_CREDENTIAL_3:
+        required: false
+      CODEHAWK_CREDENTIAL_4:
+        required: false
+      CODEHAWK_CREDENTIAL_5:
+        required: false
+      CODEHAWK_CREDENTIAL_6:
+        required: false
+      CODEHAWK_CREDENTIAL_7:
+        required: false
+      CODEHAWK_CREDENTIAL_8:
+        required: false
+      CODEHAWK_PREVIEW_BYPASS_SECRET:
+        required: false
+      CODEHAWK_PREVIEW_BYPASS_CLIENT_ID:
+        required: false
+      CODEHAWK_S3_ACCESS_KEY_ID:
+        required: false
+      CODEHAWK_S3_SECRET_ACCESS_KEY:
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: hawk-preview-${{ github.event.pull_request.head.sha }}-preview-flows
+  cancel-in-progress: true
+
+jobs:
+  prepare:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft &&
+      contains(github.event.pull_request.labels.*.name, inputs.preview_label)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      id-token: write
+    outputs:
+      ready: ${{ steps.prepare.outputs.ready }}
+    steps:
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - name: Mint the preview token
+        id: app
+        uses: bts-io/codehawk/actions/token@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        with:
+          permissions: '{"contents":"read","pull_requests":"write","deployments":"read"}'
+          worker-url: ${{ inputs.token_worker_url }}
+          audience: ${{ inputs.token_worker_audience }}
+          app-id: ${{ inputs.app_id }}
+          private-key: ${{ secrets.CODEHAWK_PRIVATE_KEY }}
+      - name: Resolve the preview and default-branch settings
+        id: prepare
+        uses: bts-io/codehawk/actions/flows@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        with:
+          stage: prepare
+          target: preview
+          github-token: ${{ steps.app.outputs.token }}
+          bot-login: ${{ steps.app.outputs.app-slug }}[bot]
+          preview-environments: ${{ inputs.preview_environments }}
+          preview-hosts: ${{ inputs.preview_hosts }}
+          preview-creators: ${{ inputs.preview_creators }}
+          preview-label: ${{ inputs.preview_label }}
+          preview-wait-seconds: ${{ inputs.preview_wait_seconds }}
+      - name: Keep the trusted preview context
+        if: steps.prepare.outputs.ready == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: preview-context-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .codehawk-preview/context.json
+          include-hidden-files: true
+          retention-days: 1
+          if-no-files-found: error
+
+  flows:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft &&
+      contains(github.event.pull_request.labels.*.name, inputs.preview_label)
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the pull request head
+        if: needs.prepare.outputs.ready == 'true'
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - name: Install dependencies without secrets
+        if: needs.prepare.outputs.ready == 'true'
+        run: docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work node:24-bookworm npm ci
+      - name: Read the trusted preview context
+        if: needs.prepare.outputs.ready == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: preview-context-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .codehawk-preview
+      - name: Test the preview
+        if: needs.prepare.outputs.ready == 'true'
+        uses: bts-io/codehawk/actions/flows@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        with:
+          stage: browser
+          target: preview
+          preview-environments: ${{ inputs.preview_environments }}
+          preview-hosts: ${{ inputs.preview_hosts }}
+          preview-creators: ${{ inputs.preview_creators }}
+          preview-label: ${{ inputs.preview_label }}
+          preview-wait-seconds: ${{ inputs.preview_wait_seconds }}
+          preview-bypass: ${{ inputs.preview_bypass }}
+          flows-path: ${{ inputs.flows_path }}
+          playwright-image: ${{ inputs.playwright_image }}
+          s3-endpoint: ${{ inputs.s3_endpoint }}
+          s3-bucket: ${{ inputs.s3_bucket }}
+          s3-region: ${{ inputs.s3_region }}
+          openai-api-key: ${{ secrets.CODEHAWK_OPENAI_API_KEY }}
+          anthropic-api-key: ${{ secrets.CODEHAWK_ANTHROPIC_API_KEY }}
+          google-api-key: ${{ secrets.CODEHAWK_GOOGLE_API_KEY }}
+          gateway-token: ${{ secrets.CODEHAWK_GATEWAY_TOKEN }}
+          credential-1: ${{ secrets.CODEHAWK_CREDENTIAL_1 }}
+          credential-2: ${{ secrets.CODEHAWK_CREDENTIAL_2 }}
+          credential-3: ${{ secrets.CODEHAWK_CREDENTIAL_3 }}
+          credential-4: ${{ secrets.CODEHAWK_CREDENTIAL_4 }}
+          credential-5: ${{ secrets.CODEHAWK_CREDENTIAL_5 }}
+          credential-6: ${{ secrets.CODEHAWK_CREDENTIAL_6 }}
+          credential-7: ${{ secrets.CODEHAWK_CREDENTIAL_7 }}
+          credential-8: ${{ secrets.CODEHAWK_CREDENTIAL_8 }}
+          preview-bypass-secret: ${{ secrets.CODEHAWK_PREVIEW_BYPASS_SECRET }}
+          preview-bypass-client-id: ${{ secrets.CODEHAWK_PREVIEW_BYPASS_CLIENT_ID }}
+          s3-access-key-id: ${{ secrets.CODEHAWK_S3_ACCESS_KEY_ID }}
+          s3-secret-access-key: ${{ secrets.CODEHAWK_S3_SECRET_ACCESS_KEY }}
+      - name: Keep the browser report
+        if: always() && needs.prepare.outputs.ready == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: preview-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .codehawk-flows/comment.md
+          include-hidden-files: true
+          retention-days: 1
+          if-no-files-found: warn
+
+  report:
+    needs: [prepare, flows]
+    if: always() && needs.prepare.outputs.ready == 'true' && needs.flows.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - name: Read the browser report as data
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: preview-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .codehawk-flows
+      - name: Mint the preview token
+        id: app
+        uses: bts-io/codehawk/actions/token@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        with:
+          permissions: '{"contents":"read","pull_requests":"write","deployments":"read"}'
+          worker-url: ${{ inputs.token_worker_url }}
+          audience: ${{ inputs.token_worker_audience }}
+          app-id: ${{ inputs.app_id }}
+          private-key: ${{ secrets.CODEHAWK_PRIVATE_KEY }}
+      - name: Update the preview comment
+        uses: bts-io/codehawk/actions/flows@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        with:
+          stage: report
+          target: preview
+          github-token: ${{ steps.app.outputs.token }}
+          bot-login: ${{ steps.app.outputs.app-slug }}[bot]

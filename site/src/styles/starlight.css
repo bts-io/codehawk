@@ -1,0 +1,96 @@
+/* Ledger for Starlight: soft neutral surfaces, serif headings, rounded controls, vermilion as an accent. */
+:root {
+  color-scheme: dark;
+  --sl-font: var(--font-codehawk-sans);
+  --sl-font-mono: var(--font-codehawk-mono);
+  --sl-nav-pad-y: 0.6rem;
+  --sl-nav-height: 4rem;
+  --sl-content-width: 46rem;
+  --sl-sidebar-width: 17rem;
+  --sl-color-white: light-dark(#17151a, #f3f1ec);
+  --sl-color-black: light-dark(#f6f5f1, #111113);
+  --sl-color-gray-1: light-dark(#26232a, #e9e6e0);
+  --sl-color-gray-2: light-dark(#3d3a3e, #cfcbc4);
+  --sl-color-gray-3: light-dark(#5e5a57, #a8a39d);
+  --sl-color-gray-4: light-dark(#86817b, #7b7771);
+  --sl-color-gray-5: light-dark(#cfcbc2, #3a3a40);
+  --sl-color-gray-6: light-dark(#efede7, #212125);
+  --sl-color-gray-7: light-dark(#fbfaf7, #18181b);
+  --sl-color-accent-high: var(--sl-color-white);
+  --sl-color-accent: var(--color-codehawk-vermilion);
+  --sl-color-accent-low: light-dark(#fde8e4, #3a1a17);
+  --sl-color-text-accent: var(--sl-color-white);
+  --sl-color-text-invert: var(--sl-color-black);
+  --sl-color-bg-accent: var(--sl-color-white);
+  --sl-color-hairline: light-dark(#e3e0d9, #2a2a2f);
+  --sl-color-hairline-light: light-dark(#ece9e3, #232327);
+  --sl-color-bg-nav: light-dark(rgb(246 245 241 / 0.86), rgb(17 17 19 / 0.86));
+  --sl-color-bg-sidebar: var(--sl-color-black);
+}
+
+:root[data-theme="light"] { color-scheme: light; }
+
+header.header { border-bottom: 1px solid var(--sl-color-hairline); backdrop-filter: saturate(1.4) blur(14px); }
+site-search button[data-open-modal] { border-radius: 999px; }
+.sidebar-content .top-level > li + li { margin-top: 0.5rem; }
+.sidebar-content .group-label .large { font-size: 0.875rem; font-weight: 650; color: var(--sl-color-white); }
+.sidebar-content a { border-radius: 10px; }
+.sidebar-content a[aria-current="page"] {
+  background: var(--sl-color-accent-low);
+  color: var(--sl-color-white);
+  font-weight: 650;
+}
+.right-sidebar-panel h2 { font-size: 0.8125rem; font-weight: 650; color: var(--sl-color-white); }
+.right-sidebar-panel a[aria-current="true"] { color: var(--sl-color-white); font-weight: 650; }
+
+#_top {
+  font-family: var(--font-codehawk-serif);
+  font-size: clamp(2.4rem, 4.6vw, 3.4rem);
+  font-weight: 430;
+  font-optical-sizing: auto;
+  line-height: 1.06;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+}
+.sl-markdown-content :is(h2, h3) { font-family: var(--font-codehawk-serif); font-weight: 470; letter-spacing: -0.015em; }
+.sl-markdown-content a { color: var(--sl-color-white); text-underline-offset: 0.2em; text-decoration-color: var(--color-codehawk-vermilion); }
+.sl-markdown-content a:hover { text-decoration-thickness: 2px; }
+.sl-markdown-content code:not(pre code) { padding: 0.1em 0.4em; border-radius: 6px; }
+.sl-markdown-content table {
+  font-size: 0.875rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--sl-color-gray-4) var(--sl-color-gray-6);
+  /* The covers move with the table, revealing a shadow where more columns can scroll into view. */
+  --table-scroll-shadow: color-mix(in srgb, var(--sl-color-gray-4) 42%, transparent);
+  background:
+    linear-gradient(to right, var(--sl-color-bg) 50%, transparent) left / 1.5rem 100% local,
+    linear-gradient(to left, var(--sl-color-bg) 50%, transparent) right / 1.5rem 100% local,
+    linear-gradient(to right, var(--table-scroll-shadow), transparent) left / 0.75rem 100% scroll,
+    linear-gradient(to left, var(--table-scroll-shadow), transparent) right / 0.75rem 100% scroll;
+  background-repeat: no-repeat;
+}
+.sl-markdown-content table:focus-visible { outline-offset: -2px; }
+.sl-markdown-content td { min-width: 5.75rem; }
+.sl-markdown-content td:first-child { min-width: 10.5rem; }
+.sl-markdown-content td:last-child { min-width: 10rem; }
+.sl-markdown-content th { background: var(--sl-color-gray-6); font-weight: 650; }
+.sl-markdown-content :is(th, td) code { white-space: nowrap; }
+.sl-markdown-content .expressive-code { --ec-brdRad: 14px; }
+
+@media (max-width: 48rem) {
+  .sl-markdown-content :is(th, td) { padding-inline: 0.65rem; }
+  .sl-markdown-content td:first-child { min-width: 0; }
+  .sl-markdown-content td:last-child { min-width: 8rem; }
+}
+
+/* Starlight's mobile toggle is scripted. Keep its native details/sidebar visible without it. */
+@media (scripting: none) {
+  :root { color-scheme: light dark; }
+  site-search, starlight-menu-button, starlight-theme-select { display: none; }
+  @media (width < 50rem) {
+    nav.sidebar { margin-top: calc(var(--sl-nav-height) + var(--sl-mobile-toc-height)); }
+    .sidebar-pane { position: static; visibility: visible; border-bottom: 1px solid var(--sl-color-hairline); }
+    .sidebar-content { height: auto; }
+    .page:has(nav.sidebar) .main-frame { padding-top: 0; }
+  }
+}

@@ -1,0 +1,53 @@
+name: Code Hawk public mirror
+on:
+  push:
+    branches: [public]
+    tags: ['v*']
+permissions:
+  contents: read
+concurrency:
+  group: codehawk-public-mirror
+  cancel-in-progress: false
+jobs:
+  mirror:
+    runs-on: docker
+    container:
+      image: node:24-bookworm
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: https://github.com/oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - name: Discover public refs, guard and push
+        env:
+          CODEHAWK_MIRROR_DEPLOY_KEY: ${{ secrets.CODEHAWK_MIRROR_DEPLOY_KEY }}
+          PUSH_REF: ${{ github.ref }}
+          AFTER: ${{ github.event.after }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Forgejo main keeps the full private history. Only the public branch, whose history is the released
+          # snapshots, becomes GitHub main.
+          case "$PUSH_REF" in
+            refs/heads/public) target=refs/heads/main ;;
+            refs/tags/v*) target=$PUSH_REF ;;
+            *) exit 1 ;;
+          esac
+          [[ "$AFTER" =~ ^[0-9a-f]{40}$ && "$AFTER" != 0000000000000000000000000000000000000000 ]]
+          umask 077
+          key_dir=$(mktemp -d)
+          trap 'rm -rf "$key_dir"' EXIT
+          printf '%s\n' "$CODEHAWK_MIRROR_DEPLOY_KEY" > "$key_dir/key"
+          chmod 600 "$key_dir/key"
+          # GitHub published Ed25519 key, verified against fingerprint
+          # SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU
+          # https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints
+          printf '%s\n' 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$key_dir/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $key_dir/key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$key_dir/known_hosts"
+          mirror_url=ssh://git@github.com/bts-io/codehawk.git
+          nice -n 19 bun packages/action/scripts/mirror-commits.ts "$AFTER" "$mirror_url" > "$key_dir/commits"
+          nice -n 19 bun packages/action/scripts/public-guard.ts --commits-from "$key_dir/commits" --push-object "$AFTER"
+          git -c core.hooksPath=/dev/null push --no-follow-tags "$mirror_url" "$AFTER:$target"

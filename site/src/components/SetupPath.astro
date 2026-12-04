@@ -1,0 +1,113 @@
+---
+import source from "../../../docs/repository-setup.md?raw";
+import { installUrl } from "../../site-config.mjs";
+
+function caller(heading: string) {
+  const pattern = new RegExp(`^## ${heading}\\r?\\n[\\s\\S]*?^\`\`\`yaml\\r?\\n([\\s\\S]+?)\\r?\\n\`\`\``, "m");
+  const yaml = pattern.exec(source)?.[1];
+  if (!yaml) throw new Error(`Missing ${heading} example in docs/repository-setup.md`);
+  return yaml;
+}
+const callers = [
+  { id: "scan", label: "PR scan", file: ".github/workflows/pr-scan.yml", yaml: caller("PR scan caller") },
+  { id: "review", label: "PR review", file: ".github/workflows/pr-review.yml", yaml: caller("PR review caller") },
+];
+const steps = [
+  { name: "Install the GitHub App", detail: "Choose the repositories where Code Hawk should run. GitHub then brings you back to the setup checklist.", href: "/docs/getting-started/#1-install-the-app", action: true },
+  { name: "Choose a model", detail: "Sign in on the setup page and pick a provider and model. They are added to the setup pull request the App opened.", href: "/docs/getting-started/#2-choose-a-model" },
+  { name: "Add one model key", detail: "Save it as an Actions secret. The checklist names the secret and links to the right settings page.", href: "/docs/getting-started/#3-add-one-model-key" },
+  { name: "Merge and open a pull request", detail: "Merge the setup pull request, then open any pull request to get your first scan and review.", href: "/docs/getting-started/#4-merge-and-open-a-pull-request" },
+];
+---
+
+<section id="quick-start" class="section" aria-labelledby="setup-title">
+  <div class="rail">
+    <div class="section-heading section-heading-center">
+      <p class="kicker">Quick start</p>
+      <h2 id="setup-title" class="serif">From install to <em>your first review.</em></h2>
+    </div>
+    <ol class="steps" role="list">
+      {steps.map(({ name, detail, href, action }, index) => (
+        <li class="step">
+          <span class="step-index" aria-hidden="true">{index + 1}</span>
+          <h3><a href={href}>{name}</a></h3>
+          <p>{detail}</p>
+          {action && <a class="pill pill-solid pill-small step-action" href={installUrl}>Install on GitHub <span aria-hidden="true">↗</span></a>}
+        </li>
+      ))}
+    </ol>
+    <p class="steps-return">Already installed the App? <a class="text-link" href="/setup/">Open the setup checklist <span aria-hidden="true">→</span></a></p>
+    <details class="manual-callers">
+      <summary>See manual caller workflows</summary>
+      <div class="code-window" data-code-tabs>
+        <div class="code-bar">
+          <div class="code-tabs" data-code-tablist aria-label="Caller workflows" hidden>
+            {callers.map(({ id, label }) => (
+              <button type="button" class="code-tab" id={`code-tab-${id}`} data-code-tab={id} aria-controls={`code-panel-${id}`}>{label}</button>
+            ))}
+          </div>
+          <button type="button" class="copy-button" hidden>Copy</button>
+          <span class="visually-hidden" role="status" data-copy-status></span>
+        </div>
+        {callers.map(({ id, file, yaml }) => (
+          <figure class="code-panel" id={`code-panel-${id}`} data-code-panel={id}>
+            <figcaption>{file}</figcaption>
+            <pre tabindex="0" aria-label={`${file} caller workflow`}><code>{yaml}</code></pre>
+          </figure>
+        ))}
+      </div>
+    </details>
+  </div>
+</section>
+
+<script>
+  for (const root of document.querySelectorAll<HTMLElement>("[data-code-tabs]")) {
+    const list = root.querySelector<HTMLElement>("[data-code-tablist]");
+    const tabs = [...root.querySelectorAll<HTMLButtonElement>("[data-code-tab]")];
+    const panels = [...root.querySelectorAll<HTMLElement>("[data-code-panel]")];
+    const copy = root.querySelector<HTMLButtonElement>(".copy-button");
+    const status = root.querySelector<HTMLElement>("[data-copy-status]");
+    if (!list) continue;
+    let current = 0;
+    list.hidden = false;
+    list.setAttribute("role", "tablist");
+    root.classList.add("is-tabbed");
+    const select = (index: number, focus = false) => {
+      current = index;
+      tabs.forEach((tab, i) => {
+        const on = i === index;
+        tab.setAttribute("role", "tab");
+        tab.setAttribute("aria-selected", String(on));
+        tab.tabIndex = on ? 0 : -1;
+        panels[i].setAttribute("role", "tabpanel");
+        panels[i].setAttribute("aria-labelledby", tab.id);
+        panels[i].hidden = !on;
+      });
+      if (focus) tabs[index].focus();
+    };
+    tabs.forEach((tab, i) => {
+      tab.addEventListener("click", () => select(i));
+      tab.addEventListener("keydown", (event) => {
+        if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+        event.preventDefault();
+        select((i + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length, true);
+      });
+    });
+    select(0);
+    if (copy && navigator.clipboard) {
+      copy.hidden = false;
+      copy.addEventListener("click", async () => {
+        const text = panels[current].querySelector("code")?.textContent ?? "";
+        try {
+          await navigator.clipboard.writeText(text);
+          copy.textContent = "Copied";
+          if (status) status.textContent = "Workflow copied to the clipboard.";
+        } catch {
+          copy.textContent = "Copy failed";
+          if (status) status.textContent = "Could not copy. Select the text instead.";
+        }
+        setTimeout(() => { copy.textContent = "Copy"; if (status) status.textContent = ""; }, 2400);
+      });
+    }
+  }
+</script>

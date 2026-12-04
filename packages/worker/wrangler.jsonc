@@ -1,0 +1,37 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // No account_id here: CI sets CLOUDFLARE_ACCOUNT_ID. Secrets are set by CI, never committed:
+  // CODEHAWK_APP_ID, CODEHAWK_APP_PRIVATE_KEY, CODEHAWK_WEBHOOK_SECRET.
+  "name": "codehawk-token",
+  "main": "./src/index.ts",
+  "compatibility_date": "2026-11-21",
+  "workers_dev": false,
+  "routes": [{ "pattern": "token.codehawk.app", "custom_domain": true }],
+  "triggers": { "crons": ["0 * * * *"] },
+  "preview_urls": false,
+  "upload_source_maps": true,
+  // Our own structured lines only. Invocation logs stay off: they record request metadata we do not control.
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
+  "vars": {
+    "CODEHAWK_APP_CLIENT_ID": "Iv23li7SXnTdj2R2zXPY",
+    "SETUP_ORIGINS": ["https://codehawk.app", "https://codehawk-site.borderlesstechnologysolutions.workers.dev"],
+    "OIDC_ISSUER": "https://token.actions.githubusercontent.com",
+    "OIDC_AUDIENCE": "codehawk",
+    "GITHUB_API_URL": "https://api.github.com",
+    "RATE_LIMIT_MAX": "60",
+    "RATE_LIMIT_WINDOW_SECONDS": "60",
+    "INSTALLATION_CACHE_SECONDS": "300",
+    "CODEHAWK_RELEASES": {},
+    "CODEHAWK_DENIED_INSTALLATIONS": [],
+    "CODEHAWK_DISABLED": "0",
+    "CODEHAWK_WORKFLOW_REPOSITORY": "bts-io/codehawk",
+    "CODEHAWK_APP_SLUG": "codehawk-app"
+  },
+  // One instance (idFromName("global")): single-use jti records and per-installation request counts.
+  // Namespace 1401 must stay unique in the BTS account.
+  "ratelimits": [{ "name": "SETUP_IP_LIMITER", "namespace_id": "1402", "simple": { "limit": 60, "period": 60 } }, { "name": "TOKEN_IP_LIMITER", "namespace_id": "1401", "simple": { "limit": 60, "period": 60 } }],
+  "durable_objects": {
+    "bindings": [{ "name": "SETUP_SESSION", "class_name": "SetupSession" }, { "name": "SETUP_QUEUE", "class_name": "SetupQueue" }, { "name": "TOKEN_GUARD", "class_name": "TokenGuard" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TokenGuard"] }, { "tag": "v2", "new_sqlite_classes": ["SetupSession"] }, { "tag": "v3", "new_sqlite_classes": ["SetupQueue"] }]
+}

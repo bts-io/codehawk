@@ -1,0 +1,186 @@
+name: Code Hawk fix request
+
+# Reusable: called from a repository's own workflow on issue_comment and pull_request_review_comment.
+# Three jobs keep model-written code away from every write token. resolve reads the API only, fix has the model,
+# the credential slots and a read-only checkout of the pull request head, publish has the App token and no checkout.
+on:
+  workflow_call:
+    inputs:
+      token_worker_audience:
+        description: OIDC audience required by a custom Worker.
+        type: string
+        required: false
+        default: ""
+      token_worker_url:
+        description: "Token Worker URL, empty for the hosted Code Hawk Worker"
+        type: string
+        required: false
+        default: ""
+      app_id:
+        description: "Your own App's ID, used only with CODEHAWK_PRIVATE_KEY. Leave empty for the hosted CodeHawk App."
+        type: string
+        required: false
+        default: ""
+      bot_login:
+        description: "The Code Hawk bot login that commands mention, for example codehawk-app[bot]"
+        type: string
+        required: true
+      config_path:
+        description: "The repository config file, read at the pull request base"
+        type: string
+        required: false
+        default: .github/codehawk.json
+      test_image:
+        description: "Trusted test image pinned by @sha256"
+        type: string
+        required: true
+    secrets:
+      CODEHAWK_OPENAI_API_KEY:
+        required: false
+      CODEHAWK_ANTHROPIC_API_KEY:
+        required: false
+      CODEHAWK_GOOGLE_API_KEY:
+        required: false
+      CODEHAWK_GATEWAY_TOKEN:
+        required: false
+      CODEHAWK_PRIVATE_KEY:
+        required: false
+      CODEHAWK_CREDENTIAL_1:
+        required: false
+      CODEHAWK_CREDENTIAL_2:
+        required: false
+      CODEHAWK_CREDENTIAL_3:
+        required: false
+      CODEHAWK_CREDENTIAL_4:
+        required: false
+      CODEHAWK_CREDENTIAL_5:
+        required: false
+      CODEHAWK_CREDENTIAL_6:
+        required: false
+      CODEHAWK_CREDENTIAL_7:
+        required: false
+      CODEHAWK_CREDENTIAL_8:
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: fix-request-${{ github.event.issue.number || github.event.pull_request.number }}-${{ github.event.comment.id }}
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    if: >-
+      github.event.comment.user.type != 'Bot' && contains(github.event.comment.body, '@')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      checks: read
+      actions: read
+    outputs:
+      accepted: ${{ steps.resolve.outputs.accepted }}
+      post: ${{ steps.resolve.outputs.post }}
+      head_sha: ${{ steps.resolve.outputs.head_sha }}
+      settings: ${{ steps.resolve.outputs.settings }}
+    steps:
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - name: Resolve the request
+        id: resolve
+        uses: bts-io/codehawk/actions/fix-request@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        with:
+          stage: resolve
+          github-token: ${{ github.token }}
+          bot-login: ${{ inputs.bot_login }}
+          config-path: ${{ inputs.config_path }}
+
+  fix:
+    needs: resolve
+    if: needs.resolve.outputs.accepted == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the pull request head
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ needs.resolve.outputs.head_sha }}
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - name: Make the fix
+        uses: bts-io/codehawk/actions/fix-request@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        with:
+          stage: fix
+          settings: ${{ needs.resolve.outputs.settings }}
+          bot-login: ${{ inputs.bot_login }}
+          openai-api-key: ${{ secrets.CODEHAWK_OPENAI_API_KEY }}
+          anthropic-api-key: ${{ secrets.CODEHAWK_ANTHROPIC_API_KEY }}
+          google-api-key: ${{ secrets.CODEHAWK_GOOGLE_API_KEY }}
+          gateway-token: ${{ secrets.CODEHAWK_GATEWAY_TOKEN }}
+          credential-1: ${{ secrets.CODEHAWK_CREDENTIAL_1 }}
+          credential-2: ${{ secrets.CODEHAWK_CREDENTIAL_2 }}
+          credential-3: ${{ secrets.CODEHAWK_CREDENTIAL_3 }}
+          credential-4: ${{ secrets.CODEHAWK_CREDENTIAL_4 }}
+          credential-5: ${{ secrets.CODEHAWK_CREDENTIAL_5 }}
+          credential-6: ${{ secrets.CODEHAWK_CREDENTIAL_6 }}
+          credential-7: ${{ secrets.CODEHAWK_CREDENTIAL_7 }}
+          credential-8: ${{ secrets.CODEHAWK_CREDENTIAL_8 }}
+          test-image: ${{ inputs.test_image }}
+          config-path: ${{ inputs.config_path }}
+
+  publish:
+    needs: [resolve, fix]
+    if: always() && needs.resolve.outputs.post == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    steps:
+      - name: Check token access
+        id: key
+        env:
+          HAS_APP_KEY: ${{ secrets.CODEHAWK_PRIVATE_KEY != '' }}
+        run: |
+          if [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ "$HAS_APP_KEY" = true ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Mint the posting token
+        id: app-token
+        if: steps.key.outputs.present == 'true'
+        uses: bts-io/codehawk/actions/token@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        with:
+          permissions: '{"contents":"write","pull_requests":"write","issues":"write"}'
+          worker-url: ${{ inputs.token_worker_url }}
+          audience: ${{ inputs.token_worker_audience }}
+          app-id: ${{ inputs.app_id }}
+          private-key: ${{ secrets.CODEHAWK_PRIVATE_KEY }}
+      - name: Set up Node
+        if: steps.key.outputs.present == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - name: Answer and open the pull request
+        if: steps.key.outputs.present == 'true'
+        uses: bts-io/codehawk/actions/fix-request@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        with:
+          stage: publish
+          github-token: ${{ steps.app-token.outputs.token }}
+          bot-login: ${{ inputs.bot_login }}
+          app-bot-login: ${{ steps.app-token.outputs.app-slug }}[bot]
+          config-path: ${{ inputs.config_path }}
+      - name: Report the missing token
+        if: steps.key.outputs.present != 'true'
+        run: |
+          echo "fix-request: no Code Hawk token is available here, no reply is possible"
+          exit 0

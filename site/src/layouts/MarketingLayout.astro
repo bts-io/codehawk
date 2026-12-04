@@ -1,0 +1,84 @@
+---
+import { description as defaultDescription, installUrl, ogImage, ogImageAlt, repository, repositorySlug, title } from "../../site-config.mjs";
+import { sections } from "../../scripts/docs-map.mjs";
+import BrandMark from "../components/BrandMark.astro";
+import ThemeSwitch from "../components/ThemeSwitch.astro";
+import "../styles/global.css";
+import "../styles/marketing.css";
+
+interface Props { missing?: boolean }
+const { missing = false } = Astro.props;
+const canonical = new URL(Astro.url.pathname, Astro.site);
+const description = missing ? `This ${title} page could not be found.` : defaultDescription;
+---
+
+<!doctype html>
+<html lang="en" class="marketing">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>{missing ? `Page not found | ${title}` : `${title} | Pull request review in GitHub Actions`}</title>
+    <meta name="description" content={description} />
+    {missing ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />}
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="apple-touch-icon" href="/icon-180.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={title} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    {!missing && <meta property="og:url" content={canonical} />}
+    <meta property="og:image" content={ogImage} />
+    <meta property="og:image:alt" content={ogImageAlt} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content={ogImage} />
+    <meta name="twitter:image:alt" content={ogImageAlt} />
+    {/* Set the theme before first paint. Same key and values as Starlight's theme picker. */}
+    <script is:inline>
+      (() => {
+        let choice = null;
+        try { choice = localStorage.getItem("starlight-theme"); } catch {}
+        const dark = choice === "dark" || (choice !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+      })();
+    </script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="topbar">
+      <div class="rail topbar-inner">
+        <a href="/" class="brand" aria-label={`${title} home`}><BrandMark /></a>
+        <nav class="topnav" aria-label="Main navigation">
+          <a href="/#jobs" class="section-link">Jobs</a>
+          <a href="/#security" class="section-link">Security</a>
+          <a href="/#quick-start" class="section-link">Quick start</a>
+          <a href="/docs/">Docs</a>
+          <a href={repository} class="topnav-source">GitHub <span aria-hidden="true">↗</span></a>
+          <a href={installUrl} class="pill pill-solid pill-small">Install</a>
+        </nav>
+      </div>
+    </header>
+    <main id="main"><slot /></main>
+    <footer class="footer">
+      <div class="rail footer-grid">
+        <div class="footer-brand">
+          <a href="/" class="brand" aria-label={`${title} home`}><BrandMark /></a>
+          <p>Scans, reviews, audits, verified fixes, and browser flows. Each one runs in your own GitHub Actions workflows.</p>
+          <ThemeSwitch />
+        </div>
+        {sections.map(({ label, pages }) => (
+          <nav class="footer-col" aria-label={`${label} documentation`}>
+            <p class="footer-heading">{label}</p>
+            <ul role="list">
+              {pages.map(({ slug, label: pageLabel }: { slug: string; label: string }) => <li><a href={`/${slug}/`}>{pageLabel}</a></li>)}
+            </ul>
+          </nav>
+        ))}
+      </div>
+      <div class="rail footer-base">
+        <span>{title}</span>
+        <a href={repository}>{repositorySlug} <span aria-hidden="true">↗</span></a>
+      </div>
+    </footer>
+  </body>
+</html>

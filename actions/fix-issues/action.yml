@@ -1,0 +1,116 @@
+name: Code Hawk fix issues
+description: Fixes labelled issues with a failing-first test (stage fix), then opens the fixes as one stack of draft pull requests (stage publish).
+inputs:
+  stage:
+    description: "'fix' runs the model and the tests with a read-only token, 'publish' opens the pull requests with the App token."
+    required: true
+  github-token:
+    description: The workflow token for the fix stage, the Code Hawk App token for the publish stage.
+    required: true
+  openai-api-key:
+    description: Provider key from the CODEHAWK_OPENAI_API_KEY secret.
+    required: false
+  anthropic-api-key:
+    description: Provider key from the CODEHAWK_ANTHROPIC_API_KEY secret.
+    required: false
+  google-api-key:
+    description: Provider key from the CODEHAWK_GOOGLE_API_KEY secret.
+    required: false
+  gateway-token:
+    description: Provider key from the CODEHAWK_GATEWAY_TOKEN secret.
+    required: false
+  credential-1:
+    description: Inference credential slot 1 (fix only).
+    required: false
+  credential-2:
+    description: Inference credential slot 2 (fix only).
+    required: false
+  credential-3:
+    description: Inference credential slot 3 (fix only).
+    required: false
+  credential-4:
+    description: Inference credential slot 4 (fix only).
+    required: false
+  credential-5:
+    description: Inference credential slot 5 (fix only).
+    required: false
+  credential-6:
+    description: Inference credential slot 6 (fix only).
+    required: false
+  credential-7:
+    description: Inference credential slot 7 (fix only).
+    required: false
+  credential-8:
+    description: Inference credential slot 8 (fix only).
+    required: false
+  test-image:
+    description: Trusted digest-pinned test image with @sha256 (required at runtime for fix only).
+    required: false
+    default: ""
+  config-path:
+    description: The repository config file, relative to the checkout (fix) or the base commit (publish).
+    required: false
+    default: .github/codehawk.json
+  issues:
+    description: Issue numbers to fix instead of the labelled ones, separated by spaces, commas or new lines.
+    required: false
+    default: ""
+  base-sha:
+    description: The commit the fix stage worked on (publish stage).
+    required: false
+    default: ""
+outputs:
+  base-sha:
+    description: The commit the fix stage worked on.
+    value: ${{ steps.fix.outputs.base-sha }}
+  attempted:
+    description: "'true' when at least one issue was picked."
+    value: ${{ steps.fix.outputs.attempted }}
+runs:
+  using: composite
+  steps:
+    - name: Fix the issues
+      id: fix
+      if: inputs.stage == 'fix'
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        CODEHAWK_OPENAI_API_KEY: ${{ inputs.openai-api-key }}
+        CODEHAWK_ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        CODEHAWK_GOOGLE_API_KEY: ${{ inputs.google-api-key }}
+        CODEHAWK_GATEWAY_TOKEN: ${{ inputs.gateway-token }}
+        CODEHAWK_CREDENTIAL_1: ${{ inputs.credential-1 }}
+        CODEHAWK_CREDENTIAL_2: ${{ inputs.credential-2 }}
+        CODEHAWK_CREDENTIAL_3: ${{ inputs.credential-3 }}
+        CODEHAWK_CREDENTIAL_4: ${{ inputs.credential-4 }}
+        CODEHAWK_CREDENTIAL_5: ${{ inputs.credential-5 }}
+        CODEHAWK_CREDENTIAL_6: ${{ inputs.credential-6 }}
+        CODEHAWK_CREDENTIAL_7: ${{ inputs.credential-7 }}
+        CODEHAWK_CREDENTIAL_8: ${{ inputs.credential-8 }}
+        CODEHAWK_TEST_IMAGE: ${{ inputs.test-image }}
+        CODEHAWK_CONFIG: ${{ inputs.config-path }}
+        ISSUES: ${{ inputs.issues }}
+      run: node "$GITHUB_ACTION_PATH/../../packages/action/dist/fix-issues.mjs" fix
+    - name: Keep the record for the publish job
+      if: always() && inputs.stage == 'fix'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: codehawk-fix
+        path: ${{ runner.temp }}/codehawk-fix/fixes.json
+        retention-days: 1
+        if-no-files-found: ignore
+    - name: Fetch the record
+      if: inputs.stage == 'publish'
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: codehawk-fix
+        path: ${{ runner.temp }}/codehawk-fix
+    - name: Open the pull requests
+      if: inputs.stage == 'publish'
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        CODEHAWK_CONFIG: ${{ inputs.config-path }}
+        ISSUES: ${{ inputs.issues }}
+        BASE_SHA: ${{ inputs.base-sha }}
+      run: node "$GITHUB_ACTION_PATH/../../packages/action/dist/fix-issues.mjs" publish

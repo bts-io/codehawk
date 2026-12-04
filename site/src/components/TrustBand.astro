@@ -1,0 +1,28 @@
+---
+const controls = [
+  ["Trusted PR events", "The scanner and review callers use pull_request. Code Hawk does not use pull_request_target. Model review reads the trusted base config and does not execute PR code."],
+  ["Separate fix and publish", "Model-written fixes are tested using a read-only workflow token. A separate job validates the patch and publishes with the App token."],
+  ["Narrow permissions, pinned actions", "Jobs request only the permissions they need. Actions are pinned to full commit SHAs."],
+  ["Fork handling", "Static scans can log findings without posting. Model-assisted PR reviews and replies skip fork pull requests."],
+  ["Defanged output, bounded spend", "Generated text is validated and mentions are neutralized before posting. Model jobs have per-run spend caps by default."],
+];
+---
+
+<section id="security" class="section section-tinted" aria-labelledby="trust-title">
+  <div class="rail trust-grid">
+    <div class="trust-intro">
+      <p class="kicker">Security</p>
+      <h2 id="trust-title" class="serif">Review code. <em>Limit access.</em></h2>
+      <p>Pull requests, model output, and write credentials each sit behind a different trust boundary.</p>
+      <a class="pill" href="/docs/security/trust-model/">Read the trust model <span aria-hidden="true">→</span></a>
+    </div>
+    <ol class="guarantees" role="list">
+      {controls.map(([name, detail], index) => (
+        <li>
+          <span class="guarantee-index" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+          <div><h3>{name}</h3><p>{detail}</p></div>
+        </li>
+      ))}
+    </ol>
+  </div>
+</section>

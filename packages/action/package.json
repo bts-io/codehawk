@@ -1,0 +1,10 @@
+{
+  "name": "@codehawk/action",
+  "license": "GPL-3.0-or-later",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@codehawk/shared": "workspace:*",
+    "zod": "4.6.5"
+  }
+}

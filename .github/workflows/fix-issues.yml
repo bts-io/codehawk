@@ -1,0 +1,145 @@
+name: Code Hawk issue fixes
+
+on:
+  workflow_call:
+    inputs:
+      issues:
+        description: "issues."
+        type: string
+        required: false
+        default: ""
+      test_image:
+        description: "test image."
+        type: string
+        required: true
+      label:
+        description: "label."
+        type: string
+        required: false
+        default: "codehawk-fix"
+      config_path:
+        description: "config path."
+        type: string
+        required: false
+        default: ".github/codehawk.json"
+      token_worker_url:
+        description: "token worker url."
+        type: string
+        required: false
+        default: ""
+      token_worker_audience:
+        description: "token worker audience."
+        type: string
+        required: false
+        default: ""
+      app_id:
+        description: "app id."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      CODEHAWK_OPENAI_API_KEY:
+        required: false
+      CODEHAWK_ANTHROPIC_API_KEY:
+        required: false
+      CODEHAWK_GOOGLE_API_KEY:
+        required: false
+      CODEHAWK_GATEWAY_TOKEN:
+        required: false
+      CODEHAWK_CREDENTIAL_1:
+        required: false
+      CODEHAWK_CREDENTIAL_2:
+        required: false
+      CODEHAWK_CREDENTIAL_3:
+        required: false
+      CODEHAWK_CREDENTIAL_4:
+        required: false
+      CODEHAWK_CREDENTIAL_5:
+        required: false
+      CODEHAWK_CREDENTIAL_6:
+        required: false
+      CODEHAWK_CREDENTIAL_7:
+        required: false
+      CODEHAWK_CREDENTIAL_8:
+        required: false
+      CODEHAWK_PRIVATE_KEY:
+        required: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  fix:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == inputs.label
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      base_sha: ${{ steps.fix.outputs.base-sha }}
+      attempted: ${{ steps.fix.outputs.attempted }}
+    steps:
+      - name: Check out the default branch
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - name: Fix the issues
+        id: fix
+        uses: bts-io/codehawk/actions/fix-issues@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        with:
+          stage: fix
+          github-token: ${{ github.token }}
+          openai-api-key: ${{ secrets.CODEHAWK_OPENAI_API_KEY }}
+          anthropic-api-key: ${{ secrets.CODEHAWK_ANTHROPIC_API_KEY }}
+          google-api-key: ${{ secrets.CODEHAWK_GOOGLE_API_KEY }}
+          gateway-token: ${{ secrets.CODEHAWK_GATEWAY_TOKEN }}
+          credential-1: ${{ secrets.CODEHAWK_CREDENTIAL_1 }}
+          credential-2: ${{ secrets.CODEHAWK_CREDENTIAL_2 }}
+          credential-3: ${{ secrets.CODEHAWK_CREDENTIAL_3 }}
+          credential-4: ${{ secrets.CODEHAWK_CREDENTIAL_4 }}
+          credential-5: ${{ secrets.CODEHAWK_CREDENTIAL_5 }}
+          credential-6: ${{ secrets.CODEHAWK_CREDENTIAL_6 }}
+          credential-7: ${{ secrets.CODEHAWK_CREDENTIAL_7 }}
+          credential-8: ${{ secrets.CODEHAWK_CREDENTIAL_8 }}
+          test-image: ${{ inputs.test_image }}
+          issues: ${{ inputs.issues }}
+          config-path: ${{ inputs.config_path }}
+
+  publish:
+    needs: fix
+    if: always() && needs.fix.outputs.attempted == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+    steps:
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - name: Mint the posting token
+        id: app-token
+        uses: bts-io/codehawk/actions/token@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        with:
+          permissions: '{"contents":"write","pull_requests":"write","issues":"write"}'
+          worker-url: ${{ inputs.token_worker_url }}
+          audience: ${{ inputs.token_worker_audience }}
+          app-id: ${{ inputs.app_id }}
+          private-key: ${{ secrets.CODEHAWK_PRIVATE_KEY }}
+      - name: Publish the verified fixes
+        uses: bts-io/codehawk/actions/fix-issues@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        with:
+          stage: publish
+          github-token: ${{ steps.app-token.outputs.token }}
+          issues: ${{ inputs.issues }}
+          base-sha: ${{ needs.fix.outputs.base_sha }}
+          config-path: ${{ inputs.config_path }}

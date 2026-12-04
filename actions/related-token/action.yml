@@ -1,0 +1,39 @@
+name: Code Hawk related token
+description: Asks the token Worker for a contents read token on related repositories that allow this repository in their own .github/codehawk.json.
+inputs:
+  repositories:
+    description: Comma-separated repository names under this repository's owner, at most three.
+    required: true
+  audience:
+    description: OIDC audience required for a custom token Worker.
+    required: false
+  worker-url:
+    description: The token Worker base URL.
+    required: false
+    default: https://token.codehawk.app
+outputs:
+  token:
+    description: The contents read token for the allowed repositories, masked. Empty when none is allowed.
+    value: ${{ steps.worker.outputs.token }}
+  allowed:
+    description: Comma-separated full names the token covers.
+    value: ${{ steps.worker.outputs.allowed }}
+  refused:
+    description: Comma-separated full names the Worker refused.
+    value: ${{ steps.worker.outputs.refused }}
+runs:
+  using: composite
+  steps:
+    - name: Set up Node
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      with:
+        node-version: 24
+    - name: Request the related token
+      id: worker
+      shell: bash
+      env:
+        CODEHAWK_TOKEN_MODE: related
+        CODEHAWK_RELATED_REPOSITORIES: ${{ inputs.repositories }}
+        CODEHAWK_OIDC_AUDIENCE: ${{ inputs.audience }}
+        CODEHAWK_WORKER_URL: ${{ inputs.worker-url }}
+      run: node "$GITHUB_ACTION_PATH/../../packages/action/dist/token.mjs"

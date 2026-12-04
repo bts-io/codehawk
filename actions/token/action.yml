@@ -1,0 +1,68 @@
+name: Code Hawk token
+description: Gets a repository-scoped Code Hawk App token from the token Worker, or from your own App key when you pass one.
+inputs:
+  permissions:
+    description: The permission slice as a JSON object in the Worker's spelling, such as {"contents":"read","pull_requests":"write"}.
+    required: true
+  worker-url:
+    description: The token Worker base URL.
+    required: false
+    default: https://token.codehawk.app
+  audience:
+    description: OIDC audience required by a custom Worker.
+    required: false
+    default: ""
+  app-id:
+    description: Your own App's ID. Used only with private-key.
+    required: false
+    default: ""
+  private-key:
+    description: Your own App's private key. Leave empty for the hosted CodeHawk App.
+    required: false
+    default: ""
+  app-slug:
+    description: The App slug reported on the Worker path.
+    required: false
+    default: ""
+outputs:
+  token:
+    description: The installation token, masked.
+    value: ${{ steps.worker.outputs.token || steps.app.outputs.token }}
+  app-slug:
+    description: The App slug, for the bot login.
+    value: ${{ steps.worker.outputs.app-slug || steps.app.outputs.app-slug }}
+  source:
+    description: worker or app-key.
+    value: ${{ steps.worker.outputs.source }}
+  expires-at:
+    description: Expiry time on the Worker path, empty on the App key path.
+    value: ${{ steps.worker.outputs.expires-at }}
+runs:
+  using: composite
+  steps:
+    - name: Set up Node
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      with:
+        node-version: 24
+    - name: Request the token
+      id: worker
+      shell: bash
+      env:
+        CODEHAWK_TOKEN_PERMISSIONS: ${{ inputs.permissions }}
+        CODEHAWK_OIDC_AUDIENCE: ${{ inputs.audience }}
+        CODEHAWK_WORKER_URL: ${{ inputs.worker-url }}
+        CODEHAWK_APP_ID: ${{ inputs.app-id }}
+        CODEHAWK_HAS_APP_KEY: ${{ inputs.private-key != '' }}
+        CODEHAWK_APP_SLUG: ${{ inputs.app-slug }}
+      run: node "$GITHUB_ACTION_PATH/../../packages/action/dist/token.mjs"
+    - name: Mint with your own App key
+      id: app
+      if: steps.worker.outputs.source == 'app-key'
+      uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+      with:
+        app-id: ${{ inputs.app-id }}
+        private-key: ${{ inputs.private-key }}
+        permission-contents: ${{ fromJSON(inputs.permissions).contents }}
+        permission-pull-requests: ${{ fromJSON(inputs.permissions).pull_requests }}
+        permission-issues: ${{ fromJSON(inputs.permissions).issues }}
+        permission-deployments: ${{ fromJSON(inputs.permissions).deployments }}

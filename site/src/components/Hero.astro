@@ -1,0 +1,17 @@
+---
+import HeroShader from "./HeroShader.astro";
+import ReviewSample from "./ReviewSample.astro";
+import SiteActions from "./SiteActions.astro";
+---
+
+<section class="hero" aria-labelledby="hero-title">
+  <HeroShader />
+  <div class="rail hero-intro">
+    <h1 id="hero-title" class="serif">Scan. Review. <em>Test the fix.</em></h1>
+    <p class="hero-deck">Code Hawk scans and reviews pull requests, audits your repository, verifies fixes with tests, and records browser flows, all inside the GitHub Actions workflows you already run.</p>
+    <SiteActions />
+  </div>
+  <div class="rail">
+    <ReviewSample />
+  </div>
+</section>

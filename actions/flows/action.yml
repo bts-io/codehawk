@@ -1,0 +1,186 @@
+name: Code Hawk test run
+description: Runs browser flows against a managed container or a trusted preview deployment, uploads recordings to S3 and keeps one pull request comment. Requires host Node 24.
+inputs:
+  stage:
+    description: All steps, container run, trusted preview preparation, token-free preview browser run or trusted report posting.
+    required: false
+    default: all
+  github-token:
+    description: Code Hawk App token with pull requests write and contents read on the caller repository, plus deployments read for previews.
+    required: false
+  bot-login:
+    description: The App's bot login, such as codehawk-app[bot], so the earlier comment is found and replaced.
+    required: false
+  openai-api-key:
+    description: Provider key from the CODEHAWK_OPENAI_API_KEY secret.
+    required: false
+  anthropic-api-key:
+    description: Provider key from the CODEHAWK_ANTHROPIC_API_KEY secret.
+    required: false
+  google-api-key:
+    description: Provider key from the CODEHAWK_GOOGLE_API_KEY secret.
+    required: false
+  gateway-token:
+    description: Provider key from the CODEHAWK_GATEWAY_TOKEN secret.
+    required: false
+  credential-1:
+    description: Inference credential slot 1.
+    required: false
+  credential-2:
+    description: Inference credential slot 2.
+    required: false
+  credential-3:
+    description: Inference credential slot 3.
+    required: false
+  credential-4:
+    description: Inference credential slot 4.
+    required: false
+  credential-5:
+    description: Inference credential slot 5.
+    required: false
+  credential-6:
+    description: Inference credential slot 6.
+    required: false
+  credential-7:
+    description: Inference credential slot 7.
+    required: false
+  credential-8:
+    description: Inference credential slot 8.
+    required: false
+  application-image:
+    description: Required with target container. Trusted application image pinned by @sha256 digest. Never start repository code on the host, including earlier steps.
+    required: false
+  application-command:
+    description: Required with target container. Trusted JSON argv array for application startup, not a shell command string.
+    required: false
+  application-env:
+    description: Safe application environment variable names, separate from setup-env.
+    required: false
+    default: ""
+  target:
+    description: Run against a managed container or a preview deployment.
+    required: false
+    default: "container"
+  preview-environments:
+    description: Deployment environment name patterns, space or comma separated, with * wildcards.
+    required: false
+    default: ""
+  preview-hosts:
+    description: Allowed preview hostnames, exact or *.suffix, space or comma separated.
+    required: false
+    default: ""
+  preview-creators:
+    description: Allowed deployment and status creator logins, space or comma separated.
+    required: false
+    default: ""
+  preview-label:
+    description: Label the pull request must carry before testing its preview.
+    required: false
+    default: hawk-browser-flows
+  preview-bypass:
+    description: Preview protection bypass kind, none, vercel or cloudflare-access.
+    required: false
+    default: "none"
+  preview-bypass-secret:
+    description: Vercel automation bypass secret or Cloudflare Access service token secret.
+    required: false
+  preview-bypass-client-id:
+    description: Cloudflare Access service token client id.
+    required: false
+  preview-wait-seconds:
+    description: Seconds to poll for a successful preview, from 30 to 1800, every 15 seconds.
+    required: false
+    default: "600"
+  s3-endpoint:
+    description: S3 API endpoint, such as https://<account>.r2.cloudflarestorage.com.
+    required: false
+  s3-bucket:
+    description: Bucket for the recordings. Keep it private with a 30-day expiry rule.
+    required: false
+  s3-region:
+    description: S3 region, "auto" for R2.
+    required: false
+    default: auto
+  s3-access-key-id:
+    description: S3 access key id with write access to the bucket.
+    required: false
+  s3-secret-access-key:
+    description: S3 secret access key.
+    required: false
+  config-path:
+    description: Settings file read from the default branch.
+    required: false
+    default: .github/codehawk.json
+  flows-path:
+    description: The flows file in the caller's checkout.
+    required: false
+    default: .github/codehawk-flows.json
+  base-url:
+    description: Address of the managed application container on host networking. Ignored with target preview.
+    required: false
+    default: http://localhost:3000
+  allow-setup:
+    description: "'true' runs the flows file's setup steps. Only on a runner whose database is thrown away after the job."
+    required: false
+    default: "false"
+  setup-env:
+    description: Names of environment variables the setup scripts need, space separated, such as DATABASE_URL.
+    required: false
+    default: ""
+  playwright-image:
+    description: The Playwright image, the same version the caller pins.
+    required: false
+    default: mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
+outputs:
+  ready:
+    description: True when preview preparation found a target and read settings.
+    value: ${{ steps.flows.outputs.ready }}
+runs:
+  using: composite
+  steps:
+    - name: Follow the flows
+      id: flows
+      shell: bash
+      env:
+        CODEHAWK_FLOWS_STAGE: ${{ inputs.stage }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        CODEHAWK_BOT_LOGIN: ${{ inputs.bot-login }}
+        CODEHAWK_CONFIG: ${{ inputs.config-path }}
+        CODEHAWK_OPENAI_API_KEY: ${{ inputs.openai-api-key }}
+        CODEHAWK_ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        CODEHAWK_GOOGLE_API_KEY: ${{ inputs.google-api-key }}
+        CODEHAWK_GATEWAY_TOKEN: ${{ inputs.gateway-token }}
+        CODEHAWK_CREDENTIAL_1: ${{ inputs.credential-1 }}
+        CODEHAWK_CREDENTIAL_2: ${{ inputs.credential-2 }}
+        CODEHAWK_CREDENTIAL_3: ${{ inputs.credential-3 }}
+        CODEHAWK_CREDENTIAL_4: ${{ inputs.credential-4 }}
+        CODEHAWK_CREDENTIAL_5: ${{ inputs.credential-5 }}
+        CODEHAWK_CREDENTIAL_6: ${{ inputs.credential-6 }}
+        CODEHAWK_CREDENTIAL_7: ${{ inputs.credential-7 }}
+        CODEHAWK_CREDENTIAL_8: ${{ inputs.credential-8 }}
+        CODEHAWK_APPLICATION_IMAGE: ${{ inputs.application-image }}
+        CODEHAWK_APPLICATION_COMMAND: ${{ inputs.application-command }}
+        FLOWS_APPLICATION_ENV: ${{ inputs.application-env }}
+        FLOWS_TARGET: ${{ inputs.target }}
+        FLOWS_PREVIEW_ENVIRONMENTS: ${{ inputs.preview-environments }}
+        FLOWS_PREVIEW_HOSTS: ${{ inputs.preview-hosts }}
+        FLOWS_PREVIEW_CREATORS: ${{ inputs.preview-creators }}
+        FLOWS_PREVIEW_LABEL: ${{ inputs.preview-label }}
+        FLOWS_PREVIEW_BYPASS: ${{ inputs.preview-bypass }}
+        CODEHAWK_PREVIEW_BYPASS_SECRET: ${{ inputs.preview-bypass-secret }}
+        CODEHAWK_PREVIEW_BYPASS_CLIENT_ID: ${{ inputs.preview-bypass-client-id }}
+        FLOWS_PREVIEW_WAIT_SECONDS: ${{ inputs.preview-wait-seconds }}
+        CODEHAWK_S3_ENDPOINT: ${{ inputs.s3-endpoint }}
+        CODEHAWK_S3_BUCKET: ${{ inputs.s3-bucket }}
+        CODEHAWK_S3_REGION: ${{ inputs.s3-region }}
+        CODEHAWK_S3_ACCESS_KEY_ID: ${{ inputs.s3-access-key-id }}
+        CODEHAWK_S3_SECRET_ACCESS_KEY: ${{ inputs.s3-secret-access-key }}
+        CODEHAWK_FLOWS: ${{ inputs.flows-path }}
+        FLOWS_BASE_URL: ${{ inputs.base-url }}
+        FLOWS_ALLOW_SETUP: ${{ inputs.allow-setup }}
+        FLOWS_SETUP_ENV: ${{ inputs.setup-env }}
+        PLAYWRIGHT_IMAGE: ${{ inputs.playwright-image }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: node "$GITHUB_ACTION_PATH/../../packages/action/dist/flows.mjs"

@@ -1,0 +1,243 @@
+---
+// Illustrative scenes, one per job. Names, steps, and what each job posts follow the docs;
+// the repositories, files, and numbers are invented examples.
+type Step = { tone: "ok" | "flag" | "info"; name: string; detail: string };
+const scenes: { id: string; tab: string; state: string; title: string; number: string; groups: { label: string; steps: Step[] }[] }[] = [
+  {
+    id: "review", tab: "PR review", state: "Open", title: "Add a checkout order endpoint", number: "#128",
+    groups: [
+      { label: "Code Hawk PR scan", steps: [
+        { tone: "ok", name: "Semgrep CE", detail: "No findings on added lines" },
+        { tone: "ok", name: "Gitleaks", detail: "No secrets in the commit range" },
+        { tone: "ok", name: "OSV-Scanner", detail: "No new advisories" },
+      ] },
+      { label: "Code Hawk PR review", steps: [
+        { tone: "info", name: "Reviewed", detail: "6 files, 1 lockfile skipped" },
+        { tone: "flag", name: "Posted", detail: "1 finding, $0.08 spent" },
+      ] },
+    ],
+  },
+  {
+    id: "scan", tab: "PR scan", state: "Open", title: "Deploy previews from pull requests", number: "#131",
+    groups: [
+      { label: "Code Hawk PR scan", steps: [
+        { tone: "ok", name: "Semgrep CE", detail: "No findings on added lines" },
+        { tone: "ok", name: "Gitleaks", detail: "No secrets in the commit range" },
+        { tone: "flag", name: "zizmor", detail: "1 workflow finding" },
+        { tone: "ok", name: "OSV-Scanner", detail: "No new advisories" },
+      ] },
+      { label: "Model use", steps: [
+        { tone: "info", name: "None", detail: "The scan makes no model calls" },
+      ] },
+    ],
+  },
+  {
+    id: "weekly", tab: "Weekly review", state: "Issue", title: "Session token written to the sign-in error log", number: "#214",
+    groups: [
+      { label: "Code Hawk weekly review · area auth", steps: [
+        { tone: "info", name: "Security pass", detail: "2 potential findings" },
+        { tone: "info", name: "Bug pass", detail: "1 potential finding" },
+        { tone: "ok", name: "Separate check", detail: "1 confirmed, 2 not confirmed" },
+        { tone: "flag", name: "Filed", detail: "1 issue, $0.94 spent" },
+      ] },
+    ],
+  },
+  {
+    id: "fix", tab: "Verified fix", state: "Draft", title: "Code Hawk fixes for 2026-11-21", number: "#219",
+    groups: [
+      { label: "Code Hawk fix issues · #214", steps: [
+        { tone: "info", name: "Test applied", detail: "test/auth/sign-in.test.ts" },
+        { tone: "flag", name: "Before the fix", detail: "The new test fails" },
+        { tone: "info", name: "Fix applied", detail: "src/auth/sign-in.ts" },
+        { tone: "ok", name: "After the fix", detail: "The new test passes" },
+        { tone: "info", name: "Published", detail: "One draft PR, $0.21 spent" },
+      ] },
+    ],
+  },
+];
+const interp = (expr: string) => "${{ " + expr + " }}";
+---
+
+<figure class="demo" data-demo aria-labelledby="demo-caption">
+  <div class="demo-top">
+    <div class="demo-tabs" data-demo-tablist aria-label="Examples" hidden>
+      {scenes.map(({ id, tab }) => (
+        <button type="button" class="demo-tab" id={`demo-tab-${id}`} data-demo-tab={id} aria-controls={`demo-scene-${id}`}>
+          <span>{tab}</span>
+          <span class="demo-progress" aria-hidden="true"></span>
+        </button>
+      ))}
+    </div>
+    <button type="button" class="demo-pause" data-demo-pause aria-pressed="false" hidden>
+      <svg class="icon-pause" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 3h2v10H5zM9 3h2v10H9z" fill="currentColor" /></svg>
+      <svg class="icon-play" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 3l8 5-8 5z" fill="currentColor" /></svg>
+      <span class="visually-hidden">Pause the examples</span>
+    </button>
+  </div>
+
+  <div class="demo-stage">
+    {scenes.map(({ id, state, title, number, groups }) => (
+      <section class={`scene scene-${id}`} id={`demo-scene-${id}`} data-demo-scene={id} aria-label={`${state}: ${title}`} style={`--n: ${groups.reduce((n, g) => n + g.steps.length, 0)}`}>
+        <div class="window-bar">
+          <p><span class={`window-state state-${state.toLowerCase()}`}>{state}</span> {title} <span class="window-number">{number}</span></p>
+        </div>
+        <div class="window-body">
+          <div class="window-checks">
+            {groups.map(({ label, steps }, groupIndex) => (
+              <>
+                <p class="window-label">{label}</p>
+                <ul role="list">
+                  {steps.map(({ tone, name, detail }, stepIndex) => (
+                    <li class={`step-row tone-${tone}`} style={`--i: ${groups.slice(0, groupIndex).reduce((n, g) => n + g.steps.length, 0) + stepIndex}`}>
+                      <span class="status" aria-hidden="true"></span>
+                      <span><strong>{name}</strong> {detail}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ))}
+          </div>
+
+          <div class="window-thread">
+            {id === "review" && (
+              <>
+                <div class="thread-head reveal" style="--d: 0">
+                  <img src="/icon-48.png" width="48" height="48" alt="" />
+                  <p><strong>codehawk</strong> commented on <code>src/checkout/order.ts</code></p>
+                </div>
+                <pre class="thread-diff reveal" style="--d: 1" aria-label="Lines 41 to 43 of src/checkout/order.ts"><code><span class="ln">41</span>  const items = await loadCart(session.cartId);
+<span class="add"><span class="ln">42</span>+ const total = req.body.total;</span>
+<span class="add"><span class="ln">43</span>+ await orders.insert({"{ items, total }"});</span></code></pre>
+                <p class="reveal" style="--d: 2"><strong>The order total comes from the client.</strong> <code>req.body.total</code> is written to the order unchanged, so a buyer can set their own price. Recalculate it from <code>items</code> on the server.</p>
+                <div class="thread-suggestion reveal" style="--d: 3">
+                  <p>Suggested change</p>
+                  <pre aria-label="Suggested change"><code><span class="del">- const total = req.body.total;</span>
+<span class="add">+ const total = sumLineItems(items);</span></code></pre>
+                </div>
+              </>
+            )}
+
+            {id === "scan" && (
+              <>
+                <div class="thread-head reveal" style="--d: 0">
+                  <img src="/icon-48.png" width="48" height="48" alt="" />
+                  <p><strong>codehawk</strong> commented on <code>.github/workflows/preview.yml</code></p>
+                </div>
+                <pre class="thread-diff reveal" style="--d: 1" aria-label="Lines 18 to 19 of .github/workflows/preview.yml"><code><span class="ln">18</span>      - name: Announce the preview
+<span class="add"><span class="ln">19</span>+       run: echo "Deploying {interp("github.event.pull_request.title")}"</span></code></pre>
+                <p class="reveal" style="--d: 2"><span class="chip">zizmor · template-injection</span></p>
+                <p class="reveal" style="--d: 3"><strong>Template injection.</strong> The pull request title is expanded straight into a shell command, so a crafted title can run code on the runner. Pass it through an environment variable instead.</p>
+                <p class="thread-note reveal" style="--d: 4">Static analysis. Found without a model, filtered to added lines.</p>
+              </>
+            )}
+
+            {id === "weekly" && (
+              <>
+                <div class="thread-head reveal" style="--d: 0">
+                  <img src="/icon-48.png" width="48" height="48" alt="" />
+                  <p><strong>codehawk</strong> opened this issue</p>
+                </div>
+                <div class="issue-card reveal" style="--d: 1">
+                  <p class="issue-title">Session token written to the sign-in error log</p>
+                  <p><span class="chip">security</span> <span class="chip">src/auth/sign-in.ts:57</span></p>
+                </div>
+                <p class="reveal" style="--d: 2">On a failed sign-in, <code>logFailure(req)</code> records the full request, including the <code>session</code> cookie. Anyone with log access can reuse a live session.</p>
+                <p class="confirm reveal" style="--d: 3"><span class="confirm-mark" aria-hidden="true">✓</span> Confirmed by a separate check that read the cited file and its direct imports.</p>
+                <p class="thread-note reveal" style="--d: 4">Two unconfirmed findings stay in the weekly summary and are not filed.</p>
+              </>
+            )}
+
+            {id === "fix" && (
+              <>
+                <div class="thread-head reveal" style="--d: 0">
+                  <img src="/icon-48.png" width="48" height="48" alt="" />
+                  <p><strong>codehawk</strong> opened a draft pull request</p>
+                </div>
+                <p class="reveal" style="--d: 1"><strong>Fixes #214</strong> Redact the session cookie before logging a failed sign-in.</p>
+                <pre class="terminal reveal" style="--d: 2" aria-label="Test output before and after the fix"><code><span class="term-dim">$ npm test -- sign-in   # before the fix</span>
+<span class="term-fail">✗ redacts the session cookie in failure logs</span>
+<span class="term-dim">$ npm test -- sign-in   # after the fix</span>
+<span class="term-pass">✓ redacts the session cookie in failure logs</span></code></pre>
+                <p class="thread-note reveal" style="--d: 3">The pull request stays a draft. A person marks it ready and merges it; Code Hawk never does.</p>
+              </>
+            )}
+          </div>
+        </div>
+      </section>
+    ))}
+  </div>
+  <figcaption id="demo-caption">Illustrative examples. Each job posts in its own place: line comments on added lines, issues for confirmed findings, and draft pull requests for fixes.</figcaption>
+</figure>
+
+<script>
+  const DURATION = 9000;
+  for (const demo of document.querySelectorAll<HTMLElement>("[data-demo]")) {
+    const list = demo.querySelector<HTMLElement>("[data-demo-tablist]");
+    const tabs = [...demo.querySelectorAll<HTMLButtonElement>("[data-demo-tab]")];
+    const scenes = [...demo.querySelectorAll<HTMLElement>("[data-demo-scene]")];
+    const pause = demo.querySelector<HTMLButtonElement>("[data-demo-pause]");
+    if (!list || !tabs.length) continue;
+    const still = matchMedia("(prefers-reduced-motion: reduce)");
+    let current = 0;
+    let userPaused = still.matches;
+    let hovering = false;
+
+    demo.classList.add("is-live");
+    demo.style.setProperty("--demo-duration", `${DURATION}ms`);
+    list.hidden = false;
+    list.setAttribute("role", "tablist");
+    if (pause) pause.hidden = still.matches;
+
+    const syncPause = () => {
+      const paused = userPaused || hovering;
+      demo.classList.toggle("is-paused", paused);
+      if (pause) {
+        pause.setAttribute("aria-pressed", String(userPaused));
+        pause.querySelector(".visually-hidden")!.textContent = userPaused ? "Play the examples" : "Pause the examples";
+      }
+    };
+
+    const show = (index: number, focus = false) => {
+      current = (index + scenes.length) % scenes.length;
+      tabs.forEach((tab, i) => {
+        const on = i === current;
+        tab.setAttribute("role", "tab");
+        tab.setAttribute("aria-selected", String(on));
+        tab.tabIndex = on ? 0 : -1;
+        scenes[i].setAttribute("role", "tabpanel");
+        scenes[i].setAttribute("aria-labelledby", tab.id);
+        scenes[i].toggleAttribute("inert", !on);
+        scenes[i].classList.remove("is-active");
+      });
+      // Restart the scene's entrance and the tab's progress animation.
+      void scenes[current].offsetWidth;
+      scenes[current].classList.add("is-active");
+      if (focus) tabs[current].focus();
+    };
+
+    tabs.forEach((tab, i) => {
+      tab.addEventListener("click", () => show(i));
+      tab.addEventListener("keydown", (event) => {
+        const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+        if (event.key === "Home") { event.preventDefault(); show(0, true); }
+        else if (event.key === "End") { event.preventDefault(); show(tabs.length - 1, true); }
+        else if (step) { event.preventDefault(); show(i + step, true); }
+      });
+      tab.querySelector(".demo-progress")?.addEventListener("animationend", () => {
+        if (tab.getAttribute("aria-selected") === "true") show(i + 1);
+      });
+    });
+
+    pause?.addEventListener("click", () => { userPaused = !userPaused; syncPause(); });
+    demo.addEventListener("pointerenter", () => { hovering = true; syncPause(); });
+    demo.addEventListener("pointerleave", () => { hovering = false; syncPause(); });
+    demo.addEventListener("focusin", () => { hovering = true; syncPause(); });
+    demo.addEventListener("focusout", (event) => {
+      if (!demo.contains(event.relatedTarget as Node)) { hovering = false; syncPause(); }
+    });
+    still.addEventListener("change", () => { userPaused = still.matches; if (pause) pause.hidden = still.matches; syncPause(); });
+
+    syncPause();
+    show(0);
+  }
+</script>

@@ -1,0 +1,154 @@
+name: Code Hawk fix request
+description: Turns a maintainer's fix command on a pull request into a draft fix pull request. Stage resolve checks the request, fix runs the model and tests, publish opens the pull request with the App token.
+inputs:
+  stage:
+    description: "'resolve' checks the request through the API, 'fix' runs the model and the tests with no GitHub token, 'publish' answers and opens the pull request with the App token."
+    required: true
+  github-token:
+    description: The read-only workflow token for the resolve stage, the Code Hawk App token for the publish stage. Never given to the fix stage.
+    required: false
+    default: ""
+  bot-login:
+    description: The Code Hawk bot login that commands mention.
+    required: true
+  app-bot-login:
+    description: The login of the bot the App token belongs to (publish only). It must equal bot-login.
+    required: false
+    default: ""
+  openai-api-key:
+    description: Provider key from the CODEHAWK_OPENAI_API_KEY secret.
+    required: false
+  anthropic-api-key:
+    description: Provider key from the CODEHAWK_ANTHROPIC_API_KEY secret.
+    required: false
+  google-api-key:
+    description: Provider key from the CODEHAWK_GOOGLE_API_KEY secret.
+    required: false
+  gateway-token:
+    description: Provider key from the CODEHAWK_GATEWAY_TOKEN secret.
+    required: false
+  settings:
+    description: Validated settings JSON from the resolve stage, used by fix without a GitHub read.
+    required: false
+    default: ""
+  credential-1:
+    description: Inference credential slot 1 (fix only).
+    required: false
+  credential-2:
+    description: Inference credential slot 2 (fix only).
+    required: false
+  credential-3:
+    description: Inference credential slot 3 (fix only).
+    required: false
+  credential-4:
+    description: Inference credential slot 4 (fix only).
+    required: false
+  credential-5:
+    description: Inference credential slot 5 (fix only).
+    required: false
+  credential-6:
+    description: Inference credential slot 6 (fix only).
+    required: false
+  credential-7:
+    description: Inference credential slot 7 (fix only).
+    required: false
+  credential-8:
+    description: Inference credential slot 8 (fix only).
+    required: false
+  test-image:
+    description: Trusted digest-pinned test image with @sha256 (fix only).
+    required: false
+    default: ""
+  config-path:
+    description: The repository config file, read at the pull request base commit.
+    required: false
+    default: .github/codehawk.json
+outputs:
+  settings:
+    description: Validated default-branch settings for the fix job.
+    value: ${{ steps.resolve.outputs.settings }}
+  accepted:
+    description: "'true' when the request passed every check and a fix should run."
+    value: ${{ steps.resolve.outputs.accepted }}
+  post:
+    description: "'true' when the requester should hear back, with a fix or a refusal."
+    value: ${{ steps.resolve.outputs.post }}
+  head_sha:
+    description: The pull request head commit the fix must be made on.
+    value: ${{ steps.resolve.outputs.head_sha }}
+runs:
+  using: composite
+  steps:
+    - name: Resolve the request
+      id: resolve
+      if: inputs.stage == 'resolve'
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        BOT_LOGIN: ${{ inputs.bot-login }}
+        CODEHAWK_CONFIG: ${{ inputs.config-path }}
+      run: node "$GITHUB_ACTION_PATH/../../packages/action/dist/fix-request.mjs" resolve
+    - name: Keep the request for the next jobs
+      if: inputs.stage == 'resolve' && steps.resolve.outputs.post == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: codehawk-fix-request
+        path: ${{ runner.temp }}/codehawk-fix-request/request.json
+        retention-days: 1
+    - name: Fetch the request
+      if: inputs.stage == 'fix'
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: codehawk-fix-request
+        path: ${{ runner.temp }}/codehawk-fix-request
+    - name: Make the fix
+      if: inputs.stage == 'fix'
+      shell: bash
+      env:
+        CODEHAWK_SETTINGS: ${{ inputs.settings }}
+        CODEHAWK_OPENAI_API_KEY: ${{ inputs.openai-api-key }}
+        CODEHAWK_ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        CODEHAWK_GOOGLE_API_KEY: ${{ inputs.google-api-key }}
+        CODEHAWK_GATEWAY_TOKEN: ${{ inputs.gateway-token }}
+        CODEHAWK_CREDENTIAL_1: ${{ inputs.credential-1 }}
+        CODEHAWK_CREDENTIAL_2: ${{ inputs.credential-2 }}
+        CODEHAWK_CREDENTIAL_3: ${{ inputs.credential-3 }}
+        CODEHAWK_CREDENTIAL_4: ${{ inputs.credential-4 }}
+        CODEHAWK_CREDENTIAL_5: ${{ inputs.credential-5 }}
+        CODEHAWK_CREDENTIAL_6: ${{ inputs.credential-6 }}
+        CODEHAWK_CREDENTIAL_7: ${{ inputs.credential-7 }}
+        CODEHAWK_CREDENTIAL_8: ${{ inputs.credential-8 }}
+        CODEHAWK_TEST_IMAGE: ${{ inputs.test-image }}
+        CODEHAWK_CONFIG: ${{ inputs.config-path }}
+      run: node "$GITHUB_ACTION_PATH/../../packages/action/dist/fix-request.mjs" fix
+    - name: Keep the fix record for the publish job
+      if: always() && inputs.stage == 'fix'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: codehawk-fix-request-record
+        path: ${{ runner.temp }}/codehawk-fix-request/fixes.json
+        retention-days: 1
+        if-no-files-found: ignore
+    - name: Fetch the request
+      if: inputs.stage == 'publish'
+      continue-on-error: true
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: codehawk-fix-request
+        path: ${{ runner.temp }}/codehawk-fix-request
+    - name: Fetch the fix record
+      if: inputs.stage == 'publish'
+      continue-on-error: true
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: codehawk-fix-request-record
+        path: ${{ runner.temp }}/codehawk-fix-request
+    - name: Answer and open the pull request
+      if: inputs.stage == 'publish'
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        BOT_LOGIN: ${{ inputs.bot-login }}
+        APP_BOT_LOGIN: ${{ inputs.app-bot-login }}
+        CODEHAWK_CONFIG: ${{ inputs.config-path }}
+      run: node "$GITHUB_ACTION_PATH/../../packages/action/dist/fix-request.mjs" publish

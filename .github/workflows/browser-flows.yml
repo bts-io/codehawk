@@ -1,0 +1,258 @@
+name: Code Hawk browser flows
+
+on:
+  workflow_call:
+    inputs:
+      application_image:
+        description: "application image."
+        type: string
+        required: true
+      application_command:
+        description: "application command."
+        type: string
+        required: true
+      base_url:
+        description: "base url."
+        type: string
+        required: true
+      install_command:
+        description: "install command."
+        type: string
+        required: false
+        default: "[\"npm\",\"ci\"]"
+      install_image:
+        description: "install image."
+        type: string
+        required: false
+        default: "node:24-bookworm"
+      application_env:
+        description: "application env."
+        type: string
+        required: false
+        default: ""
+      config_path:
+        description: "Settings file read from the default branch"
+        type: string
+        required: false
+        default: ".github/codehawk.json"
+      flows_path:
+        description: "flows path."
+        type: string
+        required: false
+        default: ".github/codehawk-flows.json"
+      allow_setup:
+        description: "allow setup."
+        type: string
+        required: false
+        default: "false"
+      setup_env:
+        description: "setup env."
+        type: string
+        required: false
+        default: ""
+      playwright_image:
+        description: "playwright image."
+        type: string
+        required: false
+        default: "mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27"
+      s3_endpoint:
+        description: "s3 endpoint."
+        type: string
+        required: false
+        default: ""
+      s3_bucket:
+        description: "s3 bucket."
+        type: string
+        required: false
+        default: ""
+      s3_region:
+        description: "s3 region."
+        type: string
+        required: false
+        default: "auto"
+      token_worker_url:
+        description: "token worker url."
+        type: string
+        required: false
+        default: ""
+      token_worker_audience:
+        description: "token worker audience."
+        type: string
+        required: false
+        default: ""
+      app_id:
+        description: "app id."
+        type: string
+        required: false
+        default: ""
+      label:
+        description: "label."
+        type: string
+        required: false
+        default: "hawk-browser-flows"
+    secrets:
+      CODEHAWK_OPENAI_API_KEY:
+        required: false
+      CODEHAWK_ANTHROPIC_API_KEY:
+        required: false
+      CODEHAWK_GOOGLE_API_KEY:
+        required: false
+      CODEHAWK_GATEWAY_TOKEN:
+        required: false
+      CODEHAWK_CREDENTIAL_1:
+        required: false
+      CODEHAWK_CREDENTIAL_2:
+        required: false
+      CODEHAWK_CREDENTIAL_3:
+        required: false
+      CODEHAWK_CREDENTIAL_4:
+        required: false
+      CODEHAWK_CREDENTIAL_5:
+        required: false
+      CODEHAWK_CREDENTIAL_6:
+        required: false
+      CODEHAWK_CREDENTIAL_7:
+        required: false
+      CODEHAWK_CREDENTIAL_8:
+        required: false
+      CODEHAWK_S3_ACCESS_KEY_ID:
+        required: false
+      CODEHAWK_S3_SECRET_ACCESS_KEY:
+        required: false
+      CODEHAWK_APPLICATION_ENV:
+        required: false
+      CODEHAWK_PRIVATE_KEY:
+        required: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  flows:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      !github.event.pull_request.draft &&
+      contains(github.event.pull_request.labels.*.name, inputs.label)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check out the PR head
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - name: Install dependencies without secrets
+        env:
+          INSTALL_COMMAND: ${{ inputs.install_command }}
+          INSTALL_IMAGE: ${{ inputs.install_image }}
+        run: |
+          set -euo pipefail
+          node -e 'const c = JSON.parse(process.env.INSTALL_COMMAND); if (!Array.isArray(c) || !c.length || !c.every(x => typeof x === "string" && x.length && !x.includes("\0"))) throw new Error("install_command must be a nonempty JSON array of strings"); process.stdout.write(c.join("\0") + "\0")' > "$RUNNER_TEMP/codehawk-install-argv"
+          mapfile -d '' -t cmd < "$RUNNER_TEMP/codehawk-install-argv"
+          docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work "$INSTALL_IMAGE" "${cmd[@]}"
+      - name: Load application settings
+        env:
+          CODEHAWK_APPLICATION_ENV: ${{ secrets.CODEHAWK_APPLICATION_ENV }}
+          APPLICATION_ENV: ${{ inputs.application_env }}
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const crypto = require('node:crypto');
+          const values = JSON.parse(process.env.CODEHAWK_APPLICATION_ENV || '{}');
+          const names = process.env.APPLICATION_ENV.split(/[\s,]+/).filter(Boolean);
+          if (!values || Array.isArray(values) || typeof values !== 'object') throw new Error('application settings must be an object');
+          const reserved = /^(GITHUB_|ACTIONS_|RUNNER_|CODEHAWK_|FLOWS_|INPUT_|NODE_OPTIONS$|PATH$|HOME$|BASH_ENV$|ENV$)/;
+          for (const [name, value] of Object.entries(values)) {
+            if (!/^[A-Z_][A-Z0-9_]*$/.test(name) || !names.includes(name) || reserved.test(name) || typeof value !== 'string') throw new Error('invalid application setting');
+          }
+          for (const [name, value] of Object.entries(values)) {
+            const mask = value.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+            console.log('::add-mask::' + mask);
+            let delimiter;
+            do { delimiter = crypto.randomUUID(); } while (value.split(/\r?\n/).includes(delimiter));
+            fs.appendFileSync(process.env.GITHUB_ENV, name + '<<' + delimiter + '\n' + value + '\n' + delimiter + '\n');
+          }
+          NODE
+      - name: Run browser flows
+        uses: bts-io/codehawk/actions/flows@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        with:
+          stage: run
+          github-token: ${{ github.token }}
+          config-path: ${{ inputs.config_path }}
+          openai-api-key: ${{ secrets.CODEHAWK_OPENAI_API_KEY }}
+          anthropic-api-key: ${{ secrets.CODEHAWK_ANTHROPIC_API_KEY }}
+          google-api-key: ${{ secrets.CODEHAWK_GOOGLE_API_KEY }}
+          gateway-token: ${{ secrets.CODEHAWK_GATEWAY_TOKEN }}
+          credential-1: ${{ secrets.CODEHAWK_CREDENTIAL_1 }}
+          credential-2: ${{ secrets.CODEHAWK_CREDENTIAL_2 }}
+          credential-3: ${{ secrets.CODEHAWK_CREDENTIAL_3 }}
+          credential-4: ${{ secrets.CODEHAWK_CREDENTIAL_4 }}
+          credential-5: ${{ secrets.CODEHAWK_CREDENTIAL_5 }}
+          credential-6: ${{ secrets.CODEHAWK_CREDENTIAL_6 }}
+          credential-7: ${{ secrets.CODEHAWK_CREDENTIAL_7 }}
+          credential-8: ${{ secrets.CODEHAWK_CREDENTIAL_8 }}
+          application-image: ${{ inputs.application_image }}
+          application-command: ${{ inputs.application_command }}
+          application-env: ${{ inputs.application_env }}
+          flows-path: ${{ inputs.flows_path }}
+          base-url: ${{ inputs.base_url }}
+          allow-setup: ${{ inputs.allow_setup }}
+          setup-env: ${{ inputs.setup_env }}
+          playwright-image: ${{ inputs.playwright_image }}
+          s3-endpoint: ${{ inputs.s3_endpoint }}
+          s3-bucket: ${{ inputs.s3_bucket }}
+          s3-region: ${{ inputs.s3_region }}
+          s3-access-key-id: ${{ secrets.CODEHAWK_S3_ACCESS_KEY_ID }}
+          s3-secret-access-key: ${{ secrets.CODEHAWK_S3_SECRET_ACCESS_KEY }}
+      - name: Keep the flow report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: codehawk-flows-report
+          path: ${{ runner.temp }}/codehawk-flows/report.json
+          retention-days: 1
+          if-no-files-found: ignore
+
+  report:
+    needs: flows
+    if: always() && needs.flows.result != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    steps:
+      - name: Download the flow report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: codehawk-flows-report
+          path: ${{ runner.temp }}/codehawk-flows
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - name: Mint the posting token
+        id: app-token
+        uses: bts-io/codehawk/actions/token@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        with:
+          permissions: '{"contents":"read","pull_requests":"write"}'
+          worker-url: ${{ inputs.token_worker_url }}
+          audience: ${{ inputs.token_worker_audience }}
+          app-id: ${{ inputs.app_id }}
+          private-key: ${{ secrets.CODEHAWK_PRIVATE_KEY }}
+      - name: Post the flow report
+        uses: bts-io/codehawk/actions/flows@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        with:
+          stage: report
+          github-token: ${{ steps.app-token.outputs.token }}
+          bot-login: ${{ steps.app-token.outputs.app-slug }}[bot]

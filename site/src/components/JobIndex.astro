@@ -1,0 +1,109 @@
+---
+const jobs = [
+  {
+    name: "PR scan", slug: "pr-scan", trigger: "pull_request",
+    lede: "Static checks on every pull request.",
+    summary: "Semgrep CE, Gitleaks, zizmor, and OSV-Scanner run against the PR. Read the results in the PR or the runner log.",
+    model: "None", output: "Findings on added lines and new dependency advisories", cap: "No model spend",
+  },
+  {
+    name: "PR review", slug: "pr-review", trigger: "pull_request",
+    lede: "A careful read of every added line.",
+    summary: "Review added lines in context for concrete bugs and security faults. One summary is kept current as the PR changes.",
+    model: "Review model", output: "Line comments, suggested fixes, one summary", cap: "$1 per run",
+  },
+  {
+    name: "Weekly review", slug: "weekly-review", trigger: "schedule",
+    lede: "One area of the repository each week.",
+    summary: "Rotate through repository areas. A second model checks each potential finding before Code Hawk files an issue.",
+    model: "Find passes, then a separate check", output: "Issues for confirmed findings", cap: "$3 per run",
+  },
+  {
+    name: "Verified fixes", slug: "fix-issues", trigger: "issue label or maintainer request",
+    lede: "Fixes that prove themselves first.",
+    summary: "Turn labelled issues or current review findings into draft changes. Each fix comes with a test that fails before the change and passes after it.",
+    model: "Up to two calls per item", output: "Draft changes with failing-first evidence", cap: "$1 per item, $3 per run",
+  },
+  {
+    name: "Browser flows", slug: "browser-flows", trigger: "PR label",
+    lede: "Plain-language tests, recorded.",
+    summary: "Follow plain-language flows against a seeded copy of your app with Playwright, and record each run.",
+    model: "Planner and driver", output: "A report with private video and screenshot links", cap: "$1 per run",
+  },
+];
+---
+
+<section id="jobs" class="section" aria-labelledby="jobs-title">
+  <div class="rail">
+    <div class="section-heading">
+      <p class="kicker">The jobs</p>
+      <h2 id="jobs-title" class="serif">Five jobs. <em>Turn on the ones you need.</em></h2>
+      <p>Each job has its own caller workflow and trigger. Every model job has its own spend cap.</p>
+    </div>
+    <div class="explorer" data-explorer>
+      <div class="explorer-tabs" data-tablist aria-label="Jobs" hidden>
+        {jobs.map(({ name, slug, lede }, index) => (
+          <button type="button" class="explorer-tab" id={`tab-${slug}`} data-tab={slug} aria-controls={`panel-${slug}`}>
+            <span class="tab-index" aria-hidden="true">{index + 1}</span>
+            <span class="tab-text"><span class="tab-name">{name}</span><span class="tab-lede">{lede}</span></span>
+          </button>
+        ))}
+      </div>
+      <div class="explorer-panels">
+        {jobs.map(({ name, slug, trigger, lede, summary, model, output, cap }) => (
+          <article class="job-panel" id={`panel-${slug}`} data-panel={slug} aria-labelledby={`title-${slug}`}>
+            <div class="job-panel-head">
+              <span class="chip"><span class="visually-hidden">Runs on </span>{trigger}</span>
+              <h3 id={`title-${slug}`} class="serif">{name}</h3>
+              <p class="job-lede">{lede}</p>
+            </div>
+            <p class="job-summary">{summary}</p>
+            <dl class="stat-row">
+              <div><dt>Model</dt><dd>{model}</dd></div>
+              <div><dt>Posts</dt><dd>{output}</dd></div>
+              <div><dt>Default cap</dt><dd>{cap}</dd></div>
+            </dl>
+            <a class="text-link" href={`/docs/workflows/${slug}/`}>Read the {name} guide <span aria-hidden="true">→</span></a>
+          </article>
+        ))}
+      </div>
+    </div>
+    <p class="explorer-note">New here? <a class="text-link" href="/docs/getting-started/">Begin with the scan</a>. It needs only the GitHub App.</p>
+  </div>
+</section>
+
+<script>
+  for (const root of document.querySelectorAll<HTMLElement>("[data-explorer]")) {
+    const list = root.querySelector<HTMLElement>("[data-tablist]");
+    const tabs = [...root.querySelectorAll<HTMLButtonElement>("[data-tab]")];
+    const panels = [...root.querySelectorAll<HTMLElement>("[data-panel]")];
+    if (!list || !tabs.length) continue;
+    list.hidden = false;
+    list.setAttribute("role", "tablist");
+    list.setAttribute("aria-orientation", "vertical");
+    root.classList.add("is-tabbed");
+    const select = (index: number, focus = false) => {
+      tabs.forEach((tab, i) => {
+        const on = i === index;
+        tab.setAttribute("role", "tab");
+        tab.setAttribute("aria-selected", String(on));
+        tab.tabIndex = on ? 0 : -1;
+        panels[i].setAttribute("role", "tabpanel");
+        panels[i].setAttribute("aria-labelledby", tab.id);
+        panels[i].hidden = !on;
+        panels[i].tabIndex = 0;
+      });
+      if (focus) tabs[index].focus();
+    };
+    tabs.forEach((tab, i) => {
+      tab.addEventListener("click", () => select(i));
+      tab.addEventListener("keydown", (event) => {
+        const keys: Record<string, number> = { ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 };
+        if (!(event.key in keys)) return;
+        event.preventDefault();
+        select((keys[event.key] + tabs.length) % tabs.length, true);
+      });
+    });
+    select(0);
+  }
+</script>

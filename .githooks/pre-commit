@@ -1,0 +1,19 @@
+#!/bin/sh
+refuse() {
+  echo 'Code Hawk commits use UTC. Run git with TZ=UTC.' >&2
+  exit 1
+}
+
+[ "$(date +%z)" = '+0000' ] || refuse
+if [ "${GIT_AUTHOR_DATE+x}" = x ]; then
+  case "$GIT_AUTHOR_DATE" in
+    *' +0000') ;;
+    *) refuse ;;
+  esac
+fi
+if [ "${GIT_COMMITTER_DATE+x}" = x ]; then
+  case "$GIT_COMMITTER_DATE" in
+    *' +0000') ;;
+    *) refuse ;;
+  esac
+fi

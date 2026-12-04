@@ -1,0 +1,72 @@
+name: Code Hawk settings command
+
+# Reusable: called from a repository's own workflow on issue_comment.
+# One job with no checkout and no model keys. It mints the App token, asks GitHub whether the commenter can write,
+# and opens or updates the settings pull request. Settings change only when a person merges that pull request.
+on:
+  workflow_call:
+    inputs:
+      token_worker_audience:
+        description: OIDC audience required by a custom Worker.
+        type: string
+        required: false
+        default: ""
+      token_worker_url:
+        description: "Token Worker URL, empty for the hosted Code Hawk Worker"
+        type: string
+        required: false
+        default: ""
+      app_id:
+        description: "Your own App's ID, used only with CODEHAWK_PRIVATE_KEY. Leave empty for the hosted CodeHawk App."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      CODEHAWK_PRIVATE_KEY:
+        required: false
+
+permissions: {}
+
+jobs:
+  apply:
+    if: >-
+      github.event_name == 'issue_comment' && github.event.action == 'created' &&
+      github.event.comment.user.type != 'Bot' &&
+      !endsWith(github.event.comment.user.login, '[bot]') &&
+      contains(github.event.comment.body, 'settings')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      - name: Check token access
+        id: key
+        env:
+          HAS_APP_KEY: ${{ secrets.CODEHAWK_PRIVATE_KEY != '' }}
+        run: |
+          if [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ "$HAS_APP_KEY" = true ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "settings-command: no Code Hawk token is available here, no reply is possible"
+          fi
+      - name: Mint the settings token
+        id: app-token
+        if: steps.key.outputs.present == 'true'
+        uses: bts-io/codehawk/actions/token@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        with:
+          permissions: '{"contents":"write","pull_requests":"write","issues":"write"}'
+          worker-url: ${{ inputs.token_worker_url }}
+          audience: ${{ inputs.token_worker_audience }}
+          app-id: ${{ inputs.app_id }}
+          private-key: ${{ secrets.CODEHAWK_PRIVATE_KEY }}
+      - name: Set up Node
+        if: steps.key.outputs.present == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - name: Apply the settings command
+        if: steps.key.outputs.present == 'true'
+        uses: bts-io/codehawk/actions/settings-command@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          bot-login: ${{ steps.app-token.outputs.app-slug }}[bot]

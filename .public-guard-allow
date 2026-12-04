@@ -1,0 +1,2 @@
+# Reviewed exceptions use one JSON array per line: ["repository/path", "exact line"]
+# Entries are public content and require review before being added.

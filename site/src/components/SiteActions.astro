@@ -1,0 +1,14 @@
+---
+import { installUrl } from "../../site-config.mjs";
+
+interface Props { secondary?: "how" | "guide" }
+const { secondary = "how" } = Astro.props;
+---
+
+<div class="actions">
+  <a class="pill pill-solid" href={installUrl}>Install on GitHub <span aria-hidden="true">↗</span></a>
+  {secondary === "how"
+    ? <a class="pill" href="#quick-start">How setup works <span aria-hidden="true">↓</span></a>
+    : <a class="pill" href="/docs/getting-started/">Read the setup guide <span aria-hidden="true">→</span></a>}
+</div>
+<p class="actions-note">Open source. Runs in your own GitHub Actions with your own model key. The static scan needs no key.</p>

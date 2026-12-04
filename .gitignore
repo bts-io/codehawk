@@ -1,0 +1,7 @@
+node_modules/
+/site/.astro/
+/site/.wrangler/
+/site/dist/
+/site/src/content/docs/docs/
+
+/.tmp/
