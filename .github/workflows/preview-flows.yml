@@ -131,7 +131,7 @@ jobs:
           node-version: 24
       - name: Mint the preview token
         id: app
-        uses: bts-io/codehawk/actions/token@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        uses: bts-io/codehawk/actions/token@19a172e7689f3fd523a785188ac782cffc10d704 # bot code
         with:
           permissions: '{"contents":"read","pull_requests":"write","deployments":"read"}'
           worker-url: ${{ inputs.token_worker_url }}
@@ -140,7 +140,7 @@ jobs:
           private-key: ${{ secrets.CODEHAWK_PRIVATE_KEY }}
       - name: Resolve the preview and default-branch settings
         id: prepare
-        uses: bts-io/codehawk/actions/flows@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        uses: bts-io/codehawk/actions/flows@19a172e7689f3fd523a785188ac782cffc10d704 # bot code
         with:
           stage: prepare
           target: preview
@@ -194,7 +194,7 @@ jobs:
           path: .codehawk-preview
       - name: Test the preview
         if: needs.prepare.outputs.ready == 'true'
-        uses: bts-io/codehawk/actions/flows@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        uses: bts-io/codehawk/actions/flows@19a172e7689f3fd523a785188ac782cffc10d704 # bot code
         with:
           stage: browser
           target: preview
@@ -255,7 +255,7 @@ jobs:
           path: .codehawk-flows
       - name: Mint the preview token
         id: app
-        uses: bts-io/codehawk/actions/token@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        uses: bts-io/codehawk/actions/token@19a172e7689f3fd523a785188ac782cffc10d704 # bot code
         with:
           permissions: '{"contents":"read","pull_requests":"write","deployments":"read"}'
           worker-url: ${{ inputs.token_worker_url }}
@@ -263,7 +263,7 @@ jobs:
           app-id: ${{ inputs.app_id }}
           private-key: ${{ secrets.CODEHAWK_PRIVATE_KEY }}
       - name: Update the preview comment
-        uses: bts-io/codehawk/actions/flows@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        uses: bts-io/codehawk/actions/flows@19a172e7689f3fd523a785188ac782cffc10d704 # bot code
         with:
           stage: report
           target: preview

@@ -185,7 +185,7 @@ jobs:
           }
           NODE
       - name: Run browser flows
-        uses: bts-io/codehawk/actions/flows@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        uses: bts-io/codehawk/actions/flows@19a172e7689f3fd523a785188ac782cffc10d704 # bot code
         with:
           stage: run
           github-token: ${{ github.token }}
@@ -243,7 +243,7 @@ jobs:
           node-version: 24
       - name: Mint the posting token
         id: app-token
-        uses: bts-io/codehawk/actions/token@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        uses: bts-io/codehawk/actions/token@19a172e7689f3fd523a785188ac782cffc10d704 # bot code
         with:
           permissions: '{"contents":"read","pull_requests":"write"}'
           worker-url: ${{ inputs.token_worker_url }}
@@ -251,7 +251,7 @@ jobs:
           app-id: ${{ inputs.app_id }}
           private-key: ${{ secrets.CODEHAWK_PRIVATE_KEY }}
       - name: Post the flow report
-        uses: bts-io/codehawk/actions/flows@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        uses: bts-io/codehawk/actions/flows@19a172e7689f3fd523a785188ac782cffc10d704 # bot code
         with:
           stage: report
           github-token: ${{ steps.app-token.outputs.token }}

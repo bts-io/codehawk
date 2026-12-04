@@ -109,7 +109,7 @@ jobs:
       - name: Mint a Code Hawk token
         id: bot
         if: ${{ !inputs.dry_run }}
-        uses: bts-io/codehawk/actions/token@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        uses: bts-io/codehawk/actions/token@19a172e7689f3fd523a785188ac782cffc10d704 # bot code
         with:
           permissions: '{"contents":"read","issues":"write"}'
           worker-url: ${{ inputs.token_worker_url }}
@@ -118,7 +118,7 @@ jobs:
           private-key: ${{ secrets.CODEHAWK_PRIVATE_KEY }}
 
       - name: Review the area
-        uses: bts-io/codehawk/actions/weekly-review@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        uses: bts-io/codehawk/actions/weekly-review@19a172e7689f3fd523a785188ac782cffc10d704 # bot code
         with:
           github-token: ${{ steps.bot.outputs.token || github.token }}
           openai-api-key: ${{ secrets.CODEHAWK_OPENAI_API_KEY }}

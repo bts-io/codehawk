@@ -94,7 +94,7 @@ jobs:
           node-version: 24
       - name: Fix the issues
         id: fix
-        uses: bts-io/codehawk/actions/fix-issues@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        uses: bts-io/codehawk/actions/fix-issues@19a172e7689f3fd523a785188ac782cffc10d704 # bot code
         with:
           stage: fix
           github-token: ${{ github.token }}
@@ -128,7 +128,7 @@ jobs:
           node-version: 24
       - name: Mint the posting token
         id: app-token
-        uses: bts-io/codehawk/actions/token@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        uses: bts-io/codehawk/actions/token@19a172e7689f3fd523a785188ac782cffc10d704 # bot code
         with:
           permissions: '{"contents":"write","pull_requests":"write","issues":"write"}'
           worker-url: ${{ inputs.token_worker_url }}
@@ -136,7 +136,7 @@ jobs:
           app-id: ${{ inputs.app_id }}
           private-key: ${{ secrets.CODEHAWK_PRIVATE_KEY }}
       - name: Publish the verified fixes
-        uses: bts-io/codehawk/actions/fix-issues@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        uses: bts-io/codehawk/actions/fix-issues@19a172e7689f3fd523a785188ac782cffc10d704 # bot code
         with:
           stage: publish
           github-token: ${{ steps.app-token.outputs.token }}

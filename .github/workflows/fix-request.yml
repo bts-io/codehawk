@@ -92,7 +92,7 @@ jobs:
           node-version: 24
       - name: Resolve the request
         id: resolve
-        uses: bts-io/codehawk/actions/fix-request@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        uses: bts-io/codehawk/actions/fix-request@19a172e7689f3fd523a785188ac782cffc10d704 # bot code
         with:
           stage: resolve
           github-token: ${{ github.token }}
@@ -117,7 +117,7 @@ jobs:
         with:
           node-version: 24
       - name: Make the fix
-        uses: bts-io/codehawk/actions/fix-request@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        uses: bts-io/codehawk/actions/fix-request@19a172e7689f3fd523a785188ac782cffc10d704 # bot code
         with:
           stage: fix
           settings: ${{ needs.resolve.outputs.settings }}
@@ -158,7 +158,7 @@ jobs:
       - name: Mint the posting token
         id: app-token
         if: steps.key.outputs.present == 'true'
-        uses: bts-io/codehawk/actions/token@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        uses: bts-io/codehawk/actions/token@19a172e7689f3fd523a785188ac782cffc10d704 # bot code
         with:
           permissions: '{"contents":"write","pull_requests":"write","issues":"write"}'
           worker-url: ${{ inputs.token_worker_url }}
@@ -172,7 +172,7 @@ jobs:
           node-version: 24
       - name: Answer and open the pull request
         if: steps.key.outputs.present == 'true'
-        uses: bts-io/codehawk/actions/fix-request@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        uses: bts-io/codehawk/actions/fix-request@19a172e7689f3fd523a785188ac782cffc10d704 # bot code
         with:
           stage: publish
           github-token: ${{ steps.app-token.outputs.token }}

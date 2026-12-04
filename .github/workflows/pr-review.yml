@@ -101,7 +101,7 @@ jobs:
       - name: Mint review posting token
         if: steps.ready.outputs.enabled == 'true'
         id: app-token
-        uses: bts-io/codehawk/actions/token@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        uses: bts-io/codehawk/actions/token@19a172e7689f3fd523a785188ac782cffc10d704 # bot code
         with:
           permissions: '{"contents":"read","pull_requests":"write","issues":"read"}'
           worker-url: ${{ inputs.token_worker_url }}
@@ -133,7 +133,7 @@ jobs:
         if: steps.ready.outputs.enabled == 'true' && steps.related-context.outputs.enabled == 'true' && steps.app-token.outputs.source == 'worker'
         id: related-hosted
         continue-on-error: true
-        uses: bts-io/codehawk/actions/related-token@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        uses: bts-io/codehawk/actions/related-token@19a172e7689f3fd523a785188ac782cffc10d704 # bot code
         with:
           repositories: ${{ steps.related-context.outputs.names }}
           worker-url: ${{ inputs.token_worker_url }}
@@ -151,7 +151,7 @@ jobs:
           permission-contents: read
       - name: Review added lines
         if: steps.ready.outputs.enabled == 'true'
-        uses: bts-io/codehawk/actions/pr-review@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        uses: bts-io/codehawk/actions/pr-review@19a172e7689f3fd523a785188ac782cffc10d704 # bot code
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           related-github-token: ${{ steps.related-token.outputs.token || steps.related-hosted.outputs.token }}
@@ -226,7 +226,7 @@ jobs:
       - name: Mint reply posting token
         if: steps.reply-ready.outputs.enabled == 'true'
         id: app-token
-        uses: bts-io/codehawk/actions/token@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        uses: bts-io/codehawk/actions/token@19a172e7689f3fd523a785188ac782cffc10d704 # bot code
         with:
           permissions: '{"contents":"read","pull_requests":"write","issues":"read"}'
           worker-url: ${{ inputs.token_worker_url }}
@@ -235,7 +235,7 @@ jobs:
           private-key: ${{ secrets.CODEHAWK_PRIVATE_KEY }}
       - name: Answer the comment
         if: steps.reply-ready.outputs.enabled == 'true'
-        uses: bts-io/codehawk/actions/pr-review@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        uses: bts-io/codehawk/actions/pr-review@19a172e7689f3fd523a785188ac782cffc10d704 # bot code
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           bot-login: ${{ steps.app-token.outputs.app-slug }}[bot]

@@ -439,7 +439,7 @@ jobs:
       - name: Mint scan posting token
         if: steps.posting.outputs.enabled == 'true'
         id: app-token
-        uses: bts-io/codehawk/actions/token@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        uses: bts-io/codehawk/actions/token@19a172e7689f3fd523a785188ac782cffc10d704 # bot code
         with:
           permissions: '{"contents":"read","pull_requests":"write"}'
           worker-url: ${{ inputs.token_worker_url }}
@@ -664,7 +664,7 @@ jobs:
       - name: Mint scan posting token
         if: steps.posting.outputs.enabled == 'true'
         id: app-token
-        uses: bts-io/codehawk/actions/token@975585adad4d68db6785e215c74935e369cc4d9f # bot code
+        uses: bts-io/codehawk/actions/token@19a172e7689f3fd523a785188ac782cffc10d704 # bot code
         with:
           permissions: '{"pull_requests":"write"}'
           worker-url: ${{ inputs.token_worker_url }}
